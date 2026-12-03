@@ -16,9 +16,10 @@
 #include <ctype.h>
 #include <math.h>
 #include <time.h>
+#include <errno.h>
 
 #define ID "ORBS00001"
-#define DATA "ux0:data/VitaOrbis"
+#define DATA "ux0:/data/VitaOrbis"
 #define MAX_APPS 512
 #define C(r,g,b,a) RGBA8(r,g,b,a)
 #define WHITE C(242,249,255,255)
@@ -34,6 +35,12 @@ static char status[160];
 static float content_y=190, function_y=115, scroll;
 static atomic_int audio_mode=0, audio_stop=0, sound_event=0;
 static SceUID audio_thread=-1;
+static atomic_int audio_state=0; /* 0 startup, 1 playing, 2 missing, 3 muted, 4 error */
+static atomic_int audio_error=0;
+static void audio_log(const char *message,int code){
+    FILE *f=fopen(DATA "/audio.log","a");
+    if(f){fprintf(f,"%s: 0x%08X\n",message,(unsigned)code);fclose(f);}
+}
 static uint16_t u16(const unsigned char *p) { return p[0]|((uint16_t)p[1]<<8); }
 static uint32_t u32(const unsigned char *p) { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 
@@ -187,28 +194,76 @@ static void list_draw(void){
    File I/O and audio output run off the rendering thread. */
 static int audio_main(SceSize args,void *arg){
     (void)args;(void)arg;
-    int port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,1024,48000,SCE_AUDIO_OUT_MODE_STEREO);
-    if(port<0)return 0;
-    FILE *fp=NULL;int last=-1;short pcm[2048];float phase=0;int tail=0,hz=700;
+    int port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM,1024,48000,SCE_AUDIO_OUT_MODE_STEREO);
+    audio_log("BGM port",port);
+    if(port<0){
+        port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,1024,48000,SCE_AUDIO_OUT_MODE_STEREO);
+        audio_log("MAIN fallback port",port);
+    }
+    if(port<0){atomic_store(&audio_error,port);atomic_store(&audio_state,4);return 0;}
+    int vol[2]={32768,32768};
+    int rc=sceAudioOutSetVolume(port,SCE_AUDIO_VOLUME_FLAG_L_CH|SCE_AUDIO_VOLUME_FLAG_R_CH,vol);
+    audio_log("Set volume",rc);
+    FILE *fp=NULL;int last=-1;
+    short pcm[2048] __attribute__((aligned(64)));
+    float phase=0;int tail=0,hz=700,failed=0;
     while(!atomic_load(&audio_stop)){
         int mode=atomic_load(&audio_mode);
-        if(mode!=last){if(fp)fclose(fp);fp=NULL;last=mode;
-            if(mode)fp=fopen(mode==1?DATA "/audio/login.pcm":DATA "/audio/main.pcm","rb");
+        if(mode!=last){
+            if(fp)fclose(fp);
+            fp=NULL;last=mode;tail=0;
+            if(mode){
+                const char *path=mode==1?DATA "/audio/login.pcm":DATA "/audio/main.pcm";
+                fp=fopen(path,"rb");
+                if(!fp)fp=fopen(mode==1?"app0:/audio/login.pcm":"app0:/audio/main.pcm","rb");
+                if(fp){
+                    audio_log(mode==1?"Login PCM opened":"Main PCM opened",0);
+                    atomic_store(&audio_state,1);
+                }else{
+                    audio_log(mode==1?"Login PCM missing":"Main PCM missing",errno);
+                    atomic_store(&audio_state,2);
+                }
+            }else atomic_store(&audio_state,3);
         }
         memset(pcm,0,sizeof pcm);
         if(fp){
             size_t n=fread(pcm,1,sizeof pcm,fp);
-            if(n<sizeof pcm){rewind(fp);fread((char*)pcm+n,1,sizeof pcm-n,fp);}
+            if(n<sizeof pcm){
+                if(ferror(fp)){audio_log("PCM read error",errno);fclose(fp);fp=NULL;atomic_store(&audio_state,2);}
+                else {rewind(fp);fread((char*)pcm+n,1,sizeof pcm-n,fp);}
+            }
         }
         int ev=atomic_exchange(&sound_event,0);
-        if(ev&&mode){tail=2400;phase=0;hz=ev==1?780:ev==2?1040:440;}
+        if(ev&&mode){tail=4800;phase=0;hz=ev==1?780:ev==2?1040:440;}
         for(int i=0;i<1024;i++){
-            int beep=0;if(tail>0&&mode){beep=(int)(sinf(phase)*1500.f*tail/2400.f);phase+=6.2831853f*hz/48000.f;tail--;}
+            int beep=0;
+            if(tail>0&&mode){beep=(int)(sinf(phase)*3200.f*tail/4800.f);phase+=6.2831853f*hz/48000.f;tail--;}
             for(int ch=0;ch<2;ch++)pcm[2*i+ch]=(short)(mode?(pcm[2*i+ch]/2+beep):0);
         }
-        if(sceAudioOutOutput(port,pcm)<0)sceKernelDelayThread(20000);
+        rc=sceAudioOutOutput(port,pcm);
+        if(rc<0){
+            if(!failed)audio_log("Output error",rc);
+            failed=1;
+            atomic_store(&audio_error,rc);atomic_store(&audio_state,4);
+            sceKernelDelayThread(20000);
+        }else if(failed){
+            failed=0;audio_log("Output recovered",rc);
+            atomic_store(&audio_state,mode?(fp?1:2):3);
+        }
     }
-    if(fp)fclose(fp);sceAudioOutReleasePort(port);return 0;
+    if(fp)fclose(fp);
+    sceAudioOutReleasePort(port);
+    return 0;
+}
+static void audio_status_draw(void){
+    int state=atomic_load(&audio_state);
+    char line[110];
+    if(state==4)snprintf(line,sizeof line,"Audio error: %08X - see audio.log",(unsigned)atomic_load(&audio_error));
+    else if(state==2)snprintf(line,sizeof line,"Music files missing - copy VitaOrbis/audio to ux0:/data/");
+    else if(state==3)snprintf(line,sizeof line,"Audio muted - SELECT to enable");
+    else if(state==1)snprintf(line,sizeof line,"Audio: %s",zone==LOGIN?"Login music":"Main music");
+    else snprintf(line,sizeof line,"Audio: initializing");
+    if(state!=1||zone==LOGIN)text(70,448,.70,LIGHT,line);
 }
 static void update_audio(void){atomic_store(&audio_mode,muted?0:zone==LOGIN?1:2);}
 static void move_zone(int z){zone=z;update_audio();}
@@ -267,8 +322,11 @@ int main(void){
     font=vita2d_load_default_pgf();if(!font){vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     scan();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    sceIoMkdir(DATA,0777);sceIoMkdir(DATA "/audio",0777);
+    FILE *log=fopen(DATA "/audio.log","w");if(log){fputs("VitaOrbis audio diagnostics 00.02\n",log);fclose(log);}
     audio_thread=sceKernelCreateThread("orbisAudio",audio_main,0x10000100,64*1024,0,0,NULL);
-    if(audio_thread>=0){if(sceKernelStartThread(audio_thread,0,NULL)<0){sceKernelDeleteThread(audio_thread);audio_thread=-1;}}
+    if(audio_thread>=0){int err=sceKernelStartThread(audio_thread,0,NULL);if(err<0){audio_log("Start audio thread",err);atomic_store(&audio_error,err);atomic_store(&audio_state,4);sceKernelDeleteThread(audio_thread);audio_thread=-1;}}
+    else {audio_log("Create audio thread",audio_thread);atomic_store(&audio_error,audio_thread);atomic_store(&audio_state,4);}
     update_audio();
     unsigned last=0;float frame=0;int repeat=0;
     while(running){
@@ -282,6 +340,7 @@ int main(void){
         last=buttons;input(press);if(!running)break;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(frame/60.f);
         if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
+        audio_status_draw();
         if(status[0]&&zone!=LOGIN)text(70,478,.72,LIGHT,status);
         vita2d_end_drawing();vita2d_swap_buffers();frame++;
     }
