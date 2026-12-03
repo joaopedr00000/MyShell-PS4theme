@@ -1,0 +1,26 @@
+name: Build VitaOrbis VPK
+on:
+  push:
+    branches: [main]
+    paths: ['native/**', '.github/workflows/native-vpk.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk:2026.08
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile native launcher
+        run: |
+          cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j2
+          test -s build/VitaOrbis.vpk
+          unzip -t build/VitaOrbis.vpk
+          unzip -l build/VitaOrbis.vpk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VitaOrbis-alpha-vpk
+          path: build/VitaOrbis.vpk
+          if-no-files-found: error
