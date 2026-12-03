@@ -11,3 +11,7 @@ Audio: run `python3 native/tools/prepare_audio.py /path/to/private/mp3s` (requir
 
 ## Audio update 00.02
 The provided PCM files are still separate, not bundled publicly. Copy the `VitaOrbis` directory from the private audio pack into `ux0:/data/`. The launcher now tries the BGM audio port and falls back to MAIN, explicitly sets channel volume, reports missing files and audio errors, and writes `ux0:/data/VitaOrbis/audio.log` (overwritten at startup). It also accepts optional app0:/audio PCM files if privately packaged. SELECT toggles music and provisional effects. Original per-event PS4 sound effects are not yet mapped. No on-device audio test has been performed.
+
+
+## Alpha 00.03
+Audio code and assets disabled by request; no PCM or OGG shipped. A later OGG decoder is not yet implemented. Covers use the local LiveArea startup image (template.xml, common filenames, then icon0 fallback). Backgrounds use LiveArea background images, with selection debounce and fade. Local optional overrides: ux0:/data/VitaOrbis/covers/TITLEID.png and backgrounds/TITLEID.png (also JPG). No network downloads. Category inference uses SFO and title-ID heuristics and can misclassify titles; Recent records successful launch requests, Favorites toggled with Triangle. Library categories: All, Games, Applications, Homebrew, Recent, Favorites. Logs: ux0:/data/VitaOrbis/session.log and previous.log (rotated each boot), no network transmission. Logs include titles by ID, image source paths, category, selections and launch return codes. No hardware test yet.
