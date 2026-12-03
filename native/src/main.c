@@ -1,6 +1,7 @@
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
 #include <psp2/io/dirent.h>
+#include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
 #include <psp2/appmgr.h>
 #include <psp2/kernel/threadmgr.h>
@@ -162,7 +163,8 @@ static int xml_name(const char *dir,int background,char *out,size_t cap){
     char *p=strstr(xml,group);if(!p)return 0;char *end=strstr(p,close);if(!end)return 0;
     p=strstr(p,tag);if(!p||p>=end)return 0;p=strchr(p,'>');if(!p||p>=end)return 0;p++;
     char *q=strstr(p,endtag);if(!q||q>end)return 0;
-    while(p<q&&isspace((unsigned char)*p))p++;while(q>p&&isspace((unsigned char)q[-1]))q--;
+    while(p<q&&isspace((unsigned char)*p))p++;
+    while(q>p&&isspace((unsigned char)q[-1]))q--;
     size_t len=(size_t)(q-p);if(!len||len>=cap)return 0;memcpy(out,p,len);out[len]=0;return safe_name(out);
 }
 static vita2d_texture *load_art(const char *path){
@@ -211,7 +213,8 @@ found:
 static void clear_icons(void){
     vita2d_wait_rendering_done();
     for(int i=0;i<CACHE;i++){if(icons[i].tex)vita2d_free_texture(icons[i].tex);icons[i]=(Cache){.index=-1};}
-    if(bg_current)vita2d_free_texture(bg_current);if(bg_previous)vita2d_free_texture(bg_previous);
+    if(bg_current)vita2d_free_texture(bg_current);
+    if(bg_previous)vita2d_free_texture(bg_previous);
     bg_current=bg_previous=NULL;bg_index=bg_wanted=-2;bg_fade=1;
 }
 static vita2d_texture *icon_for(int ix){
@@ -438,8 +441,10 @@ int main(void){
     while(running){
         SceCtrlData pad;memset(&pad,0,sizeof pad);sceCtrlPeekBufferPositive(0,&pad,1);
         unsigned buttons=pad.buttons;
-        if(pad.lx<55)buttons|=SCE_CTRL_LEFT;if(pad.lx>200)buttons|=SCE_CTRL_RIGHT;
-        if(pad.ly<55)buttons|=SCE_CTRL_UP;if(pad.ly>200)buttons|=SCE_CTRL_DOWN;
+        if(pad.lx<55)buttons|=SCE_CTRL_LEFT;
+        if(pad.lx>200)buttons|=SCE_CTRL_RIGHT;
+        if(pad.ly<55)buttons|=SCE_CTRL_UP;
+        if(pad.ly>200)buttons|=SCE_CTRL_DOWN;
         unsigned press=buttons&~last;
         if(buttons==last && buttons){repeat++;if(repeat>=20&&(repeat-20)%6==0)press|=buttons&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT|SCE_CTRL_UP|SCE_CTRL_DOWN);}
         else repeat=0;
