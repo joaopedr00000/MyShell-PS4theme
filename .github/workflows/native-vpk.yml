@@ -17,8 +17,14 @@ jobs:
           cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j2
           test -s build/VitaOrbis.vpk
-          unzip -t build/VitaOrbis.vpk
-          unzip -l build/VitaOrbis.vpk
+          cmake -E tar tf build/VitaOrbis.vpk
+      - name: Verify VPK archive
+        run: |
+          cmake -E make_directory verify-vpk
+          cd verify-vpk
+          cmake -E tar xf ../build/VitaOrbis.vpk
+          test -s eboot.bin
+          test -s sce_sys/param.sfo
       - uses: actions/upload-artifact@v4
         with:
           name: VitaOrbis-alpha-vpk
