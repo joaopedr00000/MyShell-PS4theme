@@ -1,3 +1,9 @@
+# MyShell PS4theme — experimental companion pack
+
+PS4-inspired personalization for the original MyShell launcher. [Build, install and native UI roadmap](docs/PS4_COMPANION.md). This repository does not contain the launcher source or a modified VPK.
+
+---
+
 # MyShell v1.4.0 🎮
 
 **A PS5-inspired, customizable homebrew launcher for PlayStation Vita.**
