@@ -18,6 +18,9 @@
 #include <time.h>
 #include <errno.h>
 #include <stdarg.h>
+#ifdef HAVE_SQLITE3
+#include <sqlite3.h>
+#endif
 
 #define ID "ORBS00001"
 #define DATA "ux0:/data/VitaOrbis"
@@ -43,7 +46,7 @@ enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS };
 static int zone=LOGIN, setting=0, lib_top;
 static vita2d_pgf *font;
 static char status[160];
-static float content_y=190, function_y=115, scroll;
+static float content_y=104, function_y=-100, scroll;
 static int dynamic_theme=1, game_art=1;
 static float scene_time=0;
 static float tile_scale[MAX_APPS+1];
@@ -102,32 +105,73 @@ static int classify(const App *a){
     if(!strcmp(a->category,"gda"))return HOMEBREW;
     return APPLICATIONS;
 }
-static void scan_root(const char *root){
+static int find_app(const char *id){
+    for(int i=0;i<count;i++)if(!strcmp(apps[i].id,id))return i;
+    return -1;
+}
+static int get_meta(const char *id,const char *root,App *a){
+    char path[192];const char *suffixes[]={"param.sfo","sce_sys/param.sfo"};
+    for(int i=0;i<2;i++){
+        snprintf(path,sizeof path,"%s/%.9s/%s",root,id,suffixes[i]);
+        if(read_sfo(path,"TITLE",a->name,sizeof a->name)){
+            read_sfo(path,"CATEGORY",a->category,sizeof a->category);return 1;
+        }
+    }
+    return 0;
+}
+static void scan_root(const char *root,int physical){
     SceUID d=sceIoDopen(root);
-    if(d<0){log_event("scan %s rc=%08X",root,(unsigned)d);return;}
-    SceIoDirent ent;
+    if(d<0){log_event("scan open root=%s rc=%08X",root,(unsigned)d);return;}
+    SceIoDirent ent;int seen=0,added=0,missing=0,rc;
     while(count<MAX_APPS){
         memset(&ent,0,sizeof ent);
-        if(sceIoDread(d,&ent)<=0)break;
+        rc=sceIoDread(d,&ent);if(rc<=0){log_event("scan end root=%s rc=%08X",root,(unsigned)rc);break;}
         if(!valid_id(ent.d_name))continue;
-        int duplicate=0;for(int i=0;i<count;i++)if(!strcmp(apps[i].id,ent.d_name)){duplicate=1;break;}
-        if(duplicate)continue;
-        char path[160];snprintf(path,sizeof path,"%s/%.9s/param.sfo",root,ent.d_name);
-        App a={0};
-        if(!read_sfo(path,"TITLE",a.name,sizeof a.name)){
-            snprintf(path,sizeof path,"%s/%.9s/sce_sys/param.sfo",root,ent.d_name);
-            if(!read_sfo(path,"TITLE",a.name,sizeof a.name))continue;
+        seen++;
+        if(find_app(ent.d_name)>=0)continue;
+        App a={0};memcpy(a.id,ent.d_name,9);a.id[9]=0;
+        if(!get_meta(a.id,root,&a)&&!get_meta(a.id,"ur0:appmeta",&a)&&!get_meta(a.id,"ux0:appmeta",&a)){
+            missing++;
+            if(!physical){log_event("metadata unreadable id=%s root=%s",a.id,root);continue;}
+            char exe[192];SceIoStat st;
+            snprintf(exe,sizeof exe,"%s/%.9s/eboot.bin",root,a.id);
+            if(sceIoGetstat(exe,&st)<0){log_event("skip no metadata or executable id=%s root=%s",a.id,root);continue;}
+            snprintf(a.name,sizeof a.name,"%s",a.id);
         }
-        memcpy(a.id,ent.d_name,9);a.id[9]=0;
-        read_sfo(path,"CATEGORY",a.category,sizeof a.category);
-        a.kind=classify(&a);apps[count++]=a;
-        log_event("title id=%s category=%s class=%s",a.id,a.category,cats[a.kind]);
+        a.kind=classify(&a);apps[count++]=a;added++;
+        log_event("title id=%s source=%s category=%s",a.id,root,a.category);
     }
-    sceIoDclose(d);
+    sceIoDclose(d);log_event("scan root=%s candidates=%d added=%d metadata_missing=%d",root,seen,added,missing);
 }
+#ifdef HAVE_SQLITE3
+static void scan_database(void){
+    sqlite3 *db=NULL;sqlite3_stmt *q=NULL;
+    int rc=sqlite3_open_v2("ur0:shell/db/app.db",&db,SQLITE_OPEN_READONLY,NULL);
+    if(rc!=SQLITE_OK){log_event("app.db open rc=%d",rc);if(db)sqlite3_close(db);return;}
+    rc=sqlite3_prepare_v2(db,"SELECT DISTINCT titleId,title FROM tbl_appinfo_icon WHERE titleId IS NOT NULL AND title IS NOT NULL",-1,&q,NULL);
+    if(rc!=SQLITE_OK){log_event("app.db query rc=%d %s",rc,sqlite3_errmsg(db));sqlite3_close(db);return;}
+    int added=0;
+    while(count<MAX_APPS&&(rc=sqlite3_step(q))==SQLITE_ROW){
+        const char *id=(const char*)sqlite3_column_text(q,0),*name=(const char*)sqlite3_column_text(q,1);
+        if(!id||!name||!valid_id(id)||find_app(id)>=0)continue;
+        App a={0};memcpy(a.id,id,9);a.id[9]=0;
+        snprintf(a.name,sizeof a.name,"%s",*name?name:id);
+        char path[160];snprintf(path,sizeof path,"ur0:appmeta/%.9s/param.sfo",id);
+        read_sfo(path,"CATEGORY",a.category,sizeof a.category);
+        a.kind=classify(&a);apps[count++]=a;added++;
+        log_event("title id=%s source=app.db",a.id);
+    }
+    log_event("app.db added=%d step_rc=%d",added,rc);
+    sqlite3_finalize(q);sqlite3_close(db);
+}
+#else
+static void scan_database(void){log_event("app.db optional sqlite library unavailable; filesystem fallback");}
+#endif
 static void scan(void){
-    count=0; selected=0;lib_top=0;scroll=0;recent_counter=0;
-    scan_root("ux0:/app");scan_root("ur0:/appmeta");
+    count=0;selected=0;lib_top=0;scroll=0;recent_counter=0;
+    scan_database();
+    scan_root("ux0:app",1);scan_root("ur0:appmeta",0);scan_root("ux0:appmeta",0);
+    scan_root("vs0:app",1);scan_root("gro0:app",1);scan_root("uma0:app",1);
     qsort(apps,count,sizeof apps[0],cmp_app);load_history();
     snprintf(status,sizeof status,"%d installed titles",count);
     log_event("scan complete count=%d",count);
@@ -237,7 +281,7 @@ static void prepare_art(void){
     int wanted=-1;
     if(zone==HOME||zone==DETAILS||zone==FUNCTIONS){
         int center=(int)(scroll/132.f);
-        for(int i=center-2;i<=center+7;i++)preload_icon(i);
+        for(int i=center-2;i<=center+9;i++)preload_icon(i);
         if(game_art&&zone!=FUNCTIONS&&selected<count)wanted=selected;
     }else if(zone==LIBRARY){
         if(lib_pos<lib_top)lib_top=lib_pos;
@@ -352,7 +396,7 @@ static void ribbon(float t,int layer,int edge,float strength){
     for(int i=0;i<N;i++){
         float u=i/(float)(N-1),x=-24+1008*u;
         float phase=u*5.1f+t*(.15f+.026f*layer)+layer*.83f;
-        float center=385+layer*21+67*sinf(phase)+33*sinf(phase*1.65f+.8f);
+        float center=310+layer*23+83*sinf(phase)+38*sinf(phase*1.65f+.8f);
         float width=(edge?2.5f:25.f+14.f*cosf(phase*.8f+layer));
         float y=center+(edge?-9.f:0);
         int a=(int)((edge?34:38-layer*4)*strength);
@@ -387,7 +431,9 @@ static void topbar(void){
     char clock[32]="--:--";time_t now=time(NULL);struct tm *tm=localtime(&now);
     if(tm)strftime(clock,sizeof clock,"%H:%M",tm);
     int battery=scePowerGetBatteryLifePercent();if(battery<0)battery=0;if(battery>100)battery=100;
-    glyph(I_USER,542,23,25,WHITE);text(574,44,.86,WHITE,profile==2?"Guest":profile==0?"New User":"Player");
+    glyph(I_INFO,69,23,22,LIGHT);
+    glyph(I_USER,415,23,25,WHITE);text(447,44,.86,WHITE,profile==2?"Guest":profile==0?"New User":"Player");
+    glyph(I_TROPHY,638,23,25,LIGHT);
     glyph(I_BATTERY,720,24,29,WHITE);box(725,35,17*battery/100.f,6,WHITE);
     char pc[16];snprintf(pc,sizeof pc,"%d%%",battery);text(755,44,.75,LIGHT,pc);
     text(842,44,1,WHITE,clock);
@@ -424,10 +470,10 @@ static void tile(int ix,float x,float y,float size,int active){
 }
 static void home_draw(void){
     topbar();
-    float target_y=zone==FUNCTIONS?390:zone==DETAILS?93:185;
-    float fy=zone==FUNCTIONS?303:zone==DETAILS?-75:88;
+    float target_y=zone==FUNCTIONS?365:zone==DETAILS?84:104;
+    float fy=zone==FUNCTIONS?227:-100;
     content_y+=(target_y-content_y)*.16f;function_y+=(fy-function_y)*.16f;
-    for(int i=0;i<FUNC_COUNT;i++){
+    if(zone==FUNCTIONS)for(int i=0;i<FUNC_COUNT;i++){
         float x=78+i*108;
         int active=zone==FUNCTIONS&&function==i;
         unsigned color=active?WHITE:C(215,236,255,185);
@@ -444,7 +490,7 @@ static void home_draw(void){
         else if(function==6)text(72,165,.9,LIGHT,"Personalize the interface.");
         else text(72,165,.9,LIGHT,"Return to the Vita system.");
     }
-    float target=selected*132.f;scroll+=(target-scroll)*.19f;
+    float target=fmaxf(0,selected*132.f-132.f); target=fminf(target,fmaxf(0,count*132.f+150.f-816.f));scroll+=(target-scroll)*.19f;
     int center=(int)(scroll/132.f);
     for(int i=center-2;i<=center+8;i++){
         if(i<0||i>count)continue;
@@ -465,6 +511,7 @@ static void home_draw(void){
             text(91,content_y+304,.90,WHITE,cats[apps[selected].kind]);
         }else {glyph(I_DOWN,72,content_y+234,20,LIGHT);text(101,content_y+251,.76,LIGHT,"More information");}
     }
+    if(count==0&&zone!=FUNCTIONS)text(72,445,.85,LIGHT,"No titles detected. Open Settings > Refresh; send session.log.");
     footer_hint(I_CROSS,70,"Enter");footer_hint(I_CIRCLE,205,"Back");footer_hint(I_TRIANGLE,330,"Favorite");
     text(710,520,.76,LIGHT,"START  Library");
 }
@@ -574,7 +621,7 @@ static void input(unsigned p){
 int main(void){
     sceIoMkdir(DATA,0777);sceIoMkdir(DATA "/covers",0777);sceIoMkdir(DATA "/backgrounds",0777);
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
-    log_event("VitaOrbis 00.04 boot; audio disabled");
+    log_event("VitaOrbis 00.05 boot; audio disabled; extended filesystem access");
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -595,7 +642,7 @@ int main(void){
         else repeat=0;
         last=buttons;input(press);if(!running)break;
         prepare_art();
-        scene_time=dynamic_theme?frame/60.f:0;
+        scene_time=dynamic_theme?frame/180.f:0;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
         draw_bg(bg_previous,1-bg_fade);draw_bg(bg_current,bg_fade);
         if(bg_current||bg_previous){
