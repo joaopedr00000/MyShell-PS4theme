@@ -5,6 +5,7 @@
 #include <psp2/io/stat.h>
 #include <psp2/appmgr.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
 #include <psp2/touch.h>
 #include <vita2d.h>
@@ -34,12 +35,17 @@ enum { ALL, GAMES, APPLICATIONS, HOMEBREW, RECENT, FAVORITES, CAT_COUNT };
 static const char *cats[]={"All","Games","Applications","Homebrew","Recent","Favorites"};
 static int cat=ALL, lib_pos, lib_count, lib_items[MAX_APPS], cat_focus=1;
 static unsigned recent_counter;
+static FILE *log_file;
+static uint64_t last_flush;
+static float dt=1.f/60.f;
+static uint64_t ticks(void){return sceKernelGetProcessTimeWide();}
 static void log_event(const char *fmt,...){
-    FILE *f=fopen(DATA "/session.log","a");if(!f)return;
-    fprintf(f,"[%lu] ",(unsigned long)time(NULL));
-    va_list ap;va_start(ap,fmt);vfprintf(f,fmt,ap);va_end(ap);
-    fputc('\n',f);fclose(f);
+    if(!log_file)return;
+    fprintf(log_file,"[%lu] ",(unsigned long)time(NULL));
+    va_list ap;va_start(ap,fmt);vfprintf(log_file,fmt,ap);va_end(ap);
+    fputc('\n',log_file);
 }
+static void flush_log(void){if(log_file)fflush(log_file);}
 static App apps[MAX_APPS];
 static int count, selected, function, profile, running=1;
 enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS };
@@ -49,7 +55,9 @@ static char status[160];
 static float content_y=104, function_y=-100, scroll;
 static int dynamic_theme=1, game_art=1;
 static float scene_time=0;
-static float tile_scale[MAX_APPS+1];
+static float tile_scale[MAX_APPS+1],tile_x[MAX_APPS+1],tile_size[MAX_APPS+1];
+static unsigned art_loads,art_hits,art_misses,bg_loads;
+static uint64_t art_us,art_max_us;
 static char last_status[160];
 static int status_frames=0;
 static uint16_t u16(const unsigned char *p) { return p[0]|((uint16_t)p[1]<<8); }
@@ -189,13 +197,14 @@ static void rebuild_library(void){
     log_event("library category=%s count=%d",cats[cat],lib_count);
 }
 
-#define CACHE 12
+#define CACHE 18
 typedef struct { int index, stamp; vita2d_texture *tex; } Cache;
 static Cache icons[CACHE];
 static int stamp;
-static vita2d_texture *bg_current,*bg_previous;
-static int bg_index=-2,bg_wanted=-2,bg_delay;
-static float bg_fade=1;
+static vita2d_texture *bg_current;
+static int bg_index=-2,bg_wanted=-2;
+static uint64_t bg_since;
+static float bg_fade=0;
 static int safe_name(const char *s){
     size_t n=strlen(s);if(!n||n>95||strstr(s,".."))return 0;
     for(size_t i=0;i<n;i++){unsigned char c=s[i];if(!(isalnum(c)||c=='_'||c=='-'||c=='.'||c==' '))return 0;}
@@ -216,7 +225,7 @@ static int xml_name(const char *dir,int background,char *out,size_t cap){
     while(q>p&&isspace((unsigned char)q[-1]))q--;
     size_t len=(size_t)(q-p);if(!len||len>=cap)return 0;memcpy(out,p,len);out[len]=0;return safe_name(out);
 }
-static vita2d_texture *load_art(const char *path){
+static vita2d_texture *load_art(const char *path,int background){
     SceIoStat st;if(sceIoGetstat(path,&st)<0||st.st_size<=0||st.st_size>8*1024*1024)return NULL;
     const char *ext=strrchr(path,'.');if(!ext)return NULL;
     vita2d_texture *t=NULL;
@@ -225,34 +234,35 @@ static vita2d_texture *load_art(const char *path){
         if(n!=24||memcmp(h,"\x89PNG\r\n\x1a\n",8))return NULL;
         unsigned w=((unsigned)h[16]<<24)|((unsigned)h[17]<<16)|((unsigned)h[18]<<8)|h[19];
         unsigned y=((unsigned)h[20]<<24)|((unsigned)h[21]<<16)|((unsigned)h[22]<<8)|h[23];
-        if(!w||!y||w>2048||y>2048||(uint64_t)w*y>2097152)return NULL;
+        unsigned lim=background?1280:512;
+        if(!w||!y||w>lim||y>lim||(uint64_t)w*y>(background?1048576u:262144u))return NULL;
         t=vita2d_load_PNG_file(path);
     }else if(!strcasecmp(ext,".jpg")||!strcasecmp(ext,".jpeg"))t=vita2d_load_JPEG_file(path);
-    if(t){unsigned w=vita2d_texture_get_width(t),h=vita2d_texture_get_height(t);if(!w||!h||w>2048||h>2048||(uint64_t)w*h>2097152){vita2d_free_texture(t);return NULL;}}
+    if(t){unsigned w=vita2d_texture_get_width(t),h=vita2d_texture_get_height(t);unsigned lim=background?1280:512;if(!w||!h||w>lim||h>lim||(uint64_t)w*h>(background?1048576u:262144u)){vita2d_free_texture(t);return NULL;}}
     return t;
 }
 static vita2d_texture *art_for(int ix,int background){
     if(ix<0||ix>=count)return NULL;
-    const char *formats[]={"ur0:/appmeta/%s/livearea/contents","ux0:/app/%s/sce_sys/livearea/contents","vs0:/app/%s/sce_sys/livearea/contents","gro0:/app/%s/sce_sys/livearea/contents"};
+    const char *formats[]={"ur0:appmeta/%s/livearea/contents","ux0:app/%s/sce_sys/livearea/contents","vs0:app/%s/sce_sys/livearea/contents","gro0:app/%s/sce_sys/livearea/contents","uma0:app/%s/sce_sys/livearea/contents"};
     const char *bg[]={"bg0.png","bg.png","background.png"};
     const char *gate[]={"startup.png","default_gate.png","gate.png"};
     char dir[160],name[100],path[272];vita2d_texture *t=NULL;
     snprintf(path,sizeof path,DATA "/%s/%.9s.png",background?"backgrounds":"covers",apps[ix].id);
-    if((t=load_art(path)))goto found;
+    if((t=load_art(path,background)))goto found;
     snprintf(path,sizeof path,DATA "/%s/%.9s.jpg",background?"backgrounds":"covers",apps[ix].id);
-    if((t=load_art(path)))goto found;
-    for(int k=0;k<4;k++){
+    if((t=load_art(path,background)))goto found;
+    for(int k=0;k<5;k++){
         snprintf(dir,sizeof dir,formats[k],apps[ix].id);
         if(xml_name(dir,background,name,sizeof name)){
-            snprintf(path,sizeof path,"%s/%s",dir,name);if((t=load_art(path)))goto found;
+            snprintf(path,sizeof path,"%s/%s",dir,name);if((t=load_art(path,background)))goto found;
         }
         for(int j=0;j<3;j++){
-            snprintf(path,sizeof path,"%s/%s",dir,background?bg[j]:gate[j]);if((t=load_art(path)))goto found;
+            snprintf(path,sizeof path,"%s/%s",dir,background?bg[j]:gate[j]);if((t=load_art(path,background)))goto found;
         }
     }
     if(!background){
-        const char *fallback[]={"ur0:/appmeta/%s/icon0.png","ux0:/app/%s/sce_sys/icon0.png","vs0:/app/%s/sce_sys/icon0.png","gro0:/app/%s/sce_sys/icon0.png"};
-        for(int k=0;k<4;k++){snprintf(path,sizeof path,fallback[k],apps[ix].id);if((t=load_art(path)))goto found;}
+        const char *fallback[]={"ur0:appmeta/%s/icon0.png","ux0:app/%s/sce_sys/icon0.png","vs0:app/%s/sce_sys/icon0.png","gro0:app/%s/sce_sys/icon0.png","uma0:app/%s/sce_sys/icon0.png"};
+        for(int k=0;k<5;k++){snprintf(path,sizeof path,fallback[k],apps[ix].id);if((t=load_art(path,background)))goto found;}
     }
     log_event("art missing id=%s role=%s",apps[ix].id,background?"background":"cover");return NULL;
 found:
@@ -263,40 +273,88 @@ static void clear_icons(void){
     vita2d_wait_rendering_done();
     for(int i=0;i<CACHE;i++){if(icons[i].tex)vita2d_free_texture(icons[i].tex);icons[i]=(Cache){.index=-1};}
     if(bg_current)vita2d_free_texture(bg_current);
-    if(bg_previous)vita2d_free_texture(bg_previous);
-    bg_current=bg_previous=NULL;bg_index=bg_wanted=-2;bg_fade=1;
+    bg_current=NULL;bg_index=bg_wanted=-2;bg_fade=0;
+    memset(tile_scale,0,sizeof tile_scale);
+}
+static int cache_slot(int ix){
+    for(int i=0;i<CACHE;i++)if(icons[i].index==ix)return i;
+    return -1;
 }
 static vita2d_texture *icon_for(int ix){
-    for(int i=0;i<CACHE;i++)if(icons[i].index==ix){icons[i].stamp=++stamp;return icons[i].tex;}
-    return NULL;
+    int i=cache_slot(ix);if(i<0)return NULL;
+    icons[i].stamp=++stamp;return icons[i].tex;
 }
-static void preload_icon(int ix){
-    if(ix<0||ix>=count)return;
-    for(int i=0;i<CACHE;i++)if(icons[i].index==ix){icons[i].stamp=++stamp;return;}
-    int slot=0;for(int i=1;i<CACHE;i++)if(icons[i].index<0||icons[i].stamp<icons[slot].stamp)slot=i;
+static vita2d_texture *timed_art(int ix,int background){
+    uint64_t start=ticks();
+    vita2d_texture *t=art_for(ix,background);
+    uint64_t elapsed=ticks()-start;art_us+=elapsed;if(elapsed>art_max_us)art_max_us=elapsed;
+    art_loads++;if(background)bg_loads++;if(!t)art_misses++;
+    if(elapsed>25000)log_event("slow art id=%s bg=%d ms=%lu",apps[ix].id,background,(unsigned long)(elapsed/1000));
+    return t;
+}
+/* At most one synchronous decode per frame. Never evict a visible tile. */
+static int preload_icon(int ix,const unsigned char *keep){
+    if(ix<0||ix>=count)return 0;
+    int hit=cache_slot(ix);if(hit>=0){art_hits++;icons[hit].stamp=++stamp;return 0;}
+    int slot=-1;
+    for(int i=0;i<CACHE;i++){
+        if(icons[i].index<0){slot=i;break;}
+        if(!keep[icons[i].index]&&(slot<0||icons[i].stamp<icons[slot].stamp))slot=i;
+    }
+    if(slot<0)return 0;
     if(icons[slot].tex){vita2d_wait_rendering_done();vita2d_free_texture(icons[slot].tex);}
-    icons[slot]=(Cache){ix,++stamp,art_for(ix,0)};
+    icons[slot]=(Cache){ix,++stamp,timed_art(ix,0)};
+    return 1;
+}
+static void update_layout(void){
+    if(zone!=HOME&&zone!=DETAILS&&zone!=FUNCTIONS)return;
+    float target_y=zone==FUNCTIONS?365:zone==DETAILS?84:104;
+    float fy=zone==FUNCTIONS?227:-100;
+    float k=1-expf(-11*dt);
+    content_y+=(target_y-content_y)*k;function_y+=(fy-function_y)*k;
+    float x=0;
+    for(int i=0;i<=count;i++){
+        float goal=i==selected&&zone!=FUNCTIONS?1:0;
+        tile_scale[i]+=(goal-tile_scale[i])*k;
+        tile_size[i]=116+34*tile_scale[i];
+        tile_x[i]=x;x+=tile_size[i]+8;
+    }
+    float target=fmaxf(0,tile_x[selected]-124);
+    target=fminf(target,fmaxf(0,x-8-816));
+    scroll+=(target-scroll)*(1-expf(-14*dt));
 }
 static void prepare_art(void){
-    int wanted=-1;
+    unsigned char keep[MAX_APPS]={0};
+    int queue[20],n=0,wanted=-1,loaded=0;
+    uint64_t now=ticks();
     if(zone==HOME||zone==DETAILS||zone==FUNCTIONS){
-        int center=(int)(scroll/132.f);
-        for(int i=center-2;i<=center+9;i++)preload_icon(i);
+        if(selected<count){keep[selected]=1;queue[n++]=selected;}
+        for(int i=0;i<count;i++){
+            float x=72+tile_x[i]-scroll;
+            if(x+tile_size[i]>=-124&&x<=1084){
+                keep[i]=1;if(i!=selected&&n<20)queue[n++]=i;
+            }
+        }
         if(game_art&&zone!=FUNCTIONS&&selected<count)wanted=selected;
     }else if(zone==LIBRARY){
         if(lib_pos<lib_top)lib_top=lib_pos;
         if(lib_pos>=lib_top+5)lib_top=lib_pos-4;
-        for(int i=lib_top;i<lib_count&&i<lib_top+5;i++)preload_icon(lib_items[i]);
+        for(int i=lib_top;i<lib_count&&i<lib_top+5;i++){int ix=lib_items[i];keep[ix]=1;queue[n++]=ix;}
         if(game_art&&!cat_focus&&lib_count)wanted=lib_items[lib_pos];
     }
-    if(wanted!=bg_wanted){bg_wanted=wanted;bg_delay=0;}else if(bg_delay<10)bg_delay++;
-    if(bg_wanted!=bg_index&&(bg_delay>=8||wanted<0)){
-        vita2d_wait_rendering_done();
-        if(bg_previous)vita2d_free_texture(bg_previous);
-        bg_previous=bg_current;bg_current=art_for(wanted,1);bg_index=wanted;bg_fade=0;
+    if(wanted!=bg_wanted){bg_wanted=wanted;bg_since=now;}
+    /* Old artwork must disappear immediately on a new selection.
+       Never composite two unrelated game images. */
+    if(bg_index!=bg_wanted){
+        bg_fade=0;
+        if(bg_current){vita2d_wait_rendering_done();vita2d_free_texture(bg_current);bg_current=NULL;}
+        bg_index=-2;
     }
-    if(bg_fade<1)bg_fade=fminf(1,bg_fade+.045f);
-    else if(bg_previous){vita2d_wait_rendering_done();vita2d_free_texture(bg_previous);bg_previous=NULL;}
+    for(int i=0;i<n;i++)if(cache_slot(queue[i])<0){loaded=preload_icon(queue[i],keep);if(loaded)break;}
+    if(!loaded&&wanted>=0&&bg_index!=wanted&&now-bg_since>=450000){
+        bg_current=timed_art(wanted,1);bg_index=wanted;bg_fade=0;
+    }
+    if(bg_current&&bg_index==wanted)bg_fade=fminf(1,bg_fade+dt*3.5f);
 }
 static void fit_art(vita2d_texture *t,float x,float y,float w,float h,int cover){
     float tw=vita2d_texture_get_width(t),th=vita2d_texture_get_height(t);
@@ -391,7 +449,7 @@ static void gradient(float x,float y,float w,float h,unsigned a,unsigned b){
     vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,4);
 }
 static void ribbon(float t,int layer,int edge,float strength){
-    enum { N=49 };
+    enum { N=33 };
     vita2d_color_vertex *v=vita2d_pool_memalign(2*N*sizeof(*v),sizeof(float));if(!v)return;
     for(int i=0;i<N;i++){
         float u=i/(float)(N-1),x=-24+1008*u;
@@ -408,7 +466,7 @@ static void ribbon(float t,int layer,int edge,float strength){
 static void backdrop(float t){
     gradient(0,0,960,544,C(8,76,170,255),C(3,13,70,255));
     gradient(0,0,960,280,C(5,27,111,110),C(4,65,156,0));
-    for(int i=0;i<4;i++){ribbon(t,i,0,1);ribbon(t,i,1,.75f);}
+    for(int i=0;i<3;i++)ribbon(t,i,0,1);
 }
 static const char *funcs[]={"Notifications","Friends","Messages","Profile","Trophies","Library","Settings","Power"};
 static const int function_icons[]={I_INFO,I_FRIENDS,I_MAIL,I_USER,I_TROPHY,I_LIBRARY,I_SETTINGS,I_POWER};
@@ -470,9 +528,7 @@ static void tile(int ix,float x,float y,float size,int active){
 }
 static void home_draw(void){
     topbar();
-    float target_y=zone==FUNCTIONS?365:zone==DETAILS?84:104;
-    float fy=zone==FUNCTIONS?227:-100;
-    content_y+=(target_y-content_y)*.16f;function_y+=(fy-function_y)*.16f;
+    
     if(zone==FUNCTIONS)for(int i=0;i<FUNC_COUNT;i++){
         float x=78+i*108;
         int active=zone==FUNCTIONS&&function==i;
@@ -490,14 +546,8 @@ static void home_draw(void){
         else if(function==6)text(72,165,.9,LIGHT,"Personalize the interface.");
         else text(72,165,.9,LIGHT,"Return to the Vita system.");
     }
-    float target=fmaxf(0,selected*132.f-132.f); target=fminf(target,fmaxf(0,count*132.f+150.f-816.f));scroll+=(target-scroll)*.19f;
-    int center=(int)(scroll/132.f);
-    for(int i=center-2;i<=center+8;i++){
-        if(i<0||i>count)continue;
-        float goal=i==selected&&zone!=FUNCTIONS?1:0;
-        tile_scale[i]+=(goal-tile_scale[i])*.22f;
-        float size=116+34*tile_scale[i],x=72+i*132-scroll;
-        if(i>selected)x+=34*tile_scale[selected];
+    for(int i=0;i<=count;i++){
+        float size=tile_size[i],x=72+tile_x[i]-scroll;
         if(x+size<0||x>960)continue;
         tile(i,x,content_y,size,i==selected&&zone!=FUNCTIONS);
     }
@@ -546,9 +596,9 @@ static void move_zone(int z){
 static void launch(void){
     if(selected>=count){move_zone(LIBRARY);return;}
     char uri[80];snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",apps[selected].id);
-    log_event("launch request id=%s",apps[selected].id);
+    log_event("launch request id=%s",apps[selected].id);flush_log();
     int rc=sceAppMgrLaunchAppByUri(0xFFFFF,uri);
-    log_event("launch result id=%s rc=%08X",apps[selected].id,(unsigned)rc);
+    log_event("launch result id=%s rc=%08X",apps[selected].id,(unsigned)rc);flush_log();
     if(rc<0)snprintf(status,sizeof status,"Launch failed: %08X",(unsigned)rc);
     else {apps[selected].recent=++recent_counter;save_history();running=0;}
 }
@@ -621,16 +671,22 @@ static void input(unsigned p){
 int main(void){
     sceIoMkdir(DATA,0777);sceIoMkdir(DATA "/covers",0777);sceIoMkdir(DATA "/backgrounds",0777);
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
-    log_event("VitaOrbis 00.05 boot; audio disabled; extended filesystem access");
+    log_file=fopen(DATA "/session.log","w");
+    if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
+    log_event("VitaOrbis 00.06 boot; audio disabled; extended filesystem access");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
     vita2d_set_vblank_wait(1);
     font=vita2d_load_default_pgf();if(!font){log_event("font load failed");vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
-    scan();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    unsigned last=0;float frame=0;int repeat=0;
+    scan();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    unsigned last=0;int repeat=0;
+    uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
+    unsigned frames=0,slow=0;last_flush=prev;
     while(running){
+        uint64_t start=ticks(),elapsed=start-prev;prev=start;
+        dt=fminf(.05f,fmaxf(.001f,elapsed/1000000.f));
         SceCtrlData pad;memset(&pad,0,sizeof pad);sceCtrlPeekBufferPositive(0,&pad,1);
         unsigned buttons=pad.buttons;
         if(pad.lx<55)buttons|=SCE_CTRL_LEFT;
@@ -641,19 +697,28 @@ int main(void){
         if(buttons==last && buttons){repeat++;if(repeat>=20&&(repeat-20)%6==0)press|=buttons&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT|SCE_CTRL_UP|SCE_CTRL_DOWN);}
         else repeat=0;
         last=buttons;input(press);if(!running)break;
-        prepare_art();
-        scene_time=dynamic_theme?frame/180.f:0;
+        update_layout();prepare_art();
+        if(dynamic_theme)scene_time+=dt/3.f;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
-        draw_bg(bg_previous,1-bg_fade);draw_bg(bg_current,bg_fade);
-        if(bg_current||bg_previous){
+        draw_bg(bg_current,bg_fade);
+        if(bg_current){
             gradient(0,0,960,544,C(3,15,48,145),C(3,15,48,120));
             if(dynamic_theme)ribbon(scene_time,1,0,.36f);
         }
         if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}
         if(status_frames>0){status_frames--;if(zone!=LOGIN){box(65,454,830,34,C(4,26,72,185));text(77,478,.76,LIGHT,status);}}
-        vita2d_end_drawing();vita2d_swap_buffers();frame++;
+        vita2d_end_drawing();
+        uint64_t work=ticks()-start;vita2d_swap_buffers();
+        uint64_t frame=ticks()-start;frames++;frame_total+=frame;work_total+=work;
+        if(frame>frame_max)frame_max=frame;if(work>work_max)work_max=work;if(frame>25000)slow++;
+        uint64_t now=ticks();if(now-window>=3000000){
+            log_event("perf frames=%u fps_x10=%lu avg_frame_us=%lu max_frame_us=%lu avg_work_us=%lu max_work_us=%lu slow=%u art_loads=%u bg_loads=%u art_misses=%u art_hits=%u art_total_us=%lu art_max_us=%lu",frames,(unsigned long)(frames*10000000ULL/(now-window)),(unsigned long)(frame_total/frames),(unsigned long)frame_max,(unsigned long)(work_total/frames),(unsigned long)work_max,slow,art_loads,bg_loads,art_misses,art_hits,(unsigned long)art_us,(unsigned long)art_max_us);
+            window=now;frames=slow=art_loads=bg_loads=art_misses=art_hits=0;frame_total=frame_max=work_total=work_max=art_us=art_max_us=0;
+            flush_log();last_flush=now;
+        }
+        if(now-last_flush>=1000000){flush_log();last_flush=now;}
     }
-    log_event("normal exit");
+    log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
     clear_icons();vita2d_free_pgf(font);vita2d_fini();return 0;
 }
