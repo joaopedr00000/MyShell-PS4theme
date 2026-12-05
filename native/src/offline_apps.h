@@ -49,35 +49,25 @@ static void offline_poll(void){
     }
 }
 static void offline_shutdown(void){camera_close();}
-static const char *store_tabs[]={"Featured","What's New","Deals","Games","Add-Ons","Demos","PS Plus","Applications","Homebrew","Search"};
-#define STORE_SEARCH 9
-static void store_rebuild(void){
-    store_count=0;system_pos=0;
-    if(store_filter==STORE_SEARCH||store_filter==2||store_filter==4||store_filter==5||store_filter==6)return;
-    for(int i=0;i<count;i++)if(store_filter==3?apps[i].kind==1:store_filter==7?apps[i].kind==2:store_filter==8?apps[i].homebrew:1)store_items[store_count++]=i;
-}
+static void store_rebuild(void){store_count=0;system_pos=0;if(store_filter==4)return;for(int i=0;i<count;i++)if(!store_filter||(store_filter==3?apps[i].homebrew:apps[i].kind==store_filter))store_items[store_count++]=i;}
 static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=0;store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 static void offline_draw(void){
     if(system_page==SYS_STORE){
-        /* Reference: dark persistent navigation rail, blue catalog area, slim global header. */
-        box(0,0,960,61,C(4,24,69,245));ui_icon(15,22,14,31);
-        text(62,39,.94f,WHITE,"PlayStation Store");text(370,39,.76f,LIGHT,"Search");text(466,39,.76f,LIGHT,"Cart");
-        text(755,39,.64f,LIGHT,"Offline catalog");
-        box(0,61,218,419,C(3,18,52,230));
-        for(int i=0;i<10;i++){float y=73+i*38.f;int active=i==store_filter;
-            if(active){box(0,y,218,35,store_focus?C(51,107,178,210):C(231,240,255,255));}
-            text(24,y+23,.78f,active&&!store_focus?C(9,40,89,255):WHITE,store_tabs[i]);
+        page_title("PlayStation Store");page_footer();text(740,57,.75,LIGHT,"Offline catalog");
+        const char *filters[]={"All","Games","Applications","Homebrew",language==1?"Pesquisar":"Search"};
+        for(int i=0;i<5;i++){float y=112+i*48;box(40,y,184,43,C(8,35,94,155));text(52,y+27,.86,WHITE,filters[i]);if(i==store_filter){if(!store_focus)outline(40,y,184,43);else box(40,y,3,43,WHITE);}}
+        if(store_filter==4){
+            text(248,99,.85,LIGHT,language==1?"Pesquisar na PlayStation Network":"Search PlayStation Network");
+            box(248,130,664,52,C(10,55,130,170));outline(248,130,664,52);
+            text(266,163,.88,WHITE,language==1?"X: Iniciar pesquisa":"X: Start search");
+            return;
         }
-        page_footer();
-        if(store_filter==STORE_SEARCH){text(245,104,1.04f,WHITE,"Search PlayStation Network");box(245,128,676,44,C(6,34,91,225));outline(245,128,676,44);text(260,157,.85f,WHITE,"X: Search");return;}
-        text(244,94,.94f,WHITE,store_tabs[store_filter]);
-        if(!store_count){text(244,145,.84f,LIGHT,"No content available offline.");return;}
-        int first=(system_pos/9)*9;
-        for(int i=first;i<store_count&&i<first+9;i++){int ix=store_items[i];float x=244+((i-first)%3)*230,y=111+((i-first)/3)*117;
-            box(x,y,222,110,C(18,69,143,200));vita2d_texture *t=icon_for(ix);if(t)fit_art(t,x+3,y+3,104,104,1);else ui_icon(15,x+15,y+16,76);
-            char name[128];snprintf(name,sizeof name,"%s",apps[ix].name);while(strlen(name)>0&&vita2d_pgf_text_width(font,.68f,name)>106){size_t n=strlen(name);do{n--;}while(n&&((unsigned char)name[n]&0xc0)==0x80);name[n]=0;}
-            text(x+113,y+30,.68f,WHITE,name);text(x+113,y+70,.63f,LIGHT,"Installed");if(store_focus&&i==system_pos)outline(x,y,222,110);
-        }return;
+        text(248,99,.76,LIGHT,"Installed content");text(650,99,.68,LIGHT,"Triangle: Search");int first=(system_pos/9)*9;
+        for(int i=first;i<store_count&&i<first+9;i++){int ix=store_items[i];float x=248+((i-first)%3)*232,y=112+((i-first)/3)*116;
+            box(x,y,224,108,C(10,55,130,170));vita2d_texture *t=icon_for(ix);if(t)fit_art(t,x+4,y+4,98,98,1);else ui_icon(15,x+12,y+15,78);
+            char name[128];snprintf(name,sizeof name,"%s",apps[ix].name);while(strlen(name)>0&&vita2d_pgf_text_width(font,.65f,name)>113){size_t n=strlen(name);do{n--;}while(n&&((unsigned char)name[n]&0xc0)==0x80);name[n]=0;}
+            text(x+110,y+30,.65,WHITE,name);text(x+110,y+70,.58,LIGHT,"Installed");if(store_focus&&i==system_pos)outline(x,y,224,108);
+        }if(!store_count)text(270,150,.85,LIGHT,"No titles in this category.");return;
     }
     if(system_page==SYS_BROWSER){browser_draw();return;}
     box(0,0,960,544,C(0,0,0,255));if(cam_tex)fit_art(cam_tex,0,0,960,544,1);
@@ -90,9 +80,9 @@ static void offline_input(unsigned p){
     if(system_page==SYS_BROWSER){browser_input(p);return;}
     if(p&SCE_CTRL_CIRCLE){if(system_page==SYS_PLAYROOM)camera_close();move_zone(HOME);return;}
     if(system_page==SYS_STORE){
-        if(p&SCE_CTRL_TRIANGLE){store_filter=STORE_SEARCH;store_focus=0;store_rebuild();if(!egg_try(2,0)){snprintf(status,sizeof status,"Search unavailable offline");cue(FX_NEGATIVE_DIALOG);}return;}
-        if(!store_focus){int old=store_filter;if(p&SCE_CTRL_UP&&store_filter>0)store_filter--;if(p&SCE_CTRL_DOWN&&store_filter<STORE_SEARCH)store_filter++;if(old!=store_filter)store_rebuild();
-            if(store_filter==STORE_SEARCH){if(p&SCE_CTRL_CROSS){if(!egg_try(2,0)){snprintf(status,sizeof status,"Search unavailable offline");cue(FX_NEGATIVE_DIALOG);}}return;}
+        if(p&SCE_CTRL_TRIANGLE){store_filter=4;store_focus=0;store_rebuild();if(!egg_try(2,0)){snprintf(status,sizeof status,"Search unavailable offline");cue(FX_NEGATIVE_DIALOG);}return;}
+        if(!store_focus){int old=store_filter;if(p&SCE_CTRL_UP&&store_filter>0)store_filter--;if(p&SCE_CTRL_DOWN&&store_filter<4)store_filter++;if(old!=store_filter)store_rebuild();
+            if(store_filter==4){if(p&SCE_CTRL_CROSS){if(!egg_try(2,0)){snprintf(status,sizeof status,"Search unavailable offline");cue(FX_NEGATIVE_DIALOG);}}return;}
             if(store_count&&(p&(SCE_CTRL_RIGHT|SCE_CTRL_CROSS)))store_focus=1;
         }else{
         if(p&SCE_CTRL_LEFT){if(system_pos%3==0){store_focus=0;return;}system_pos--;}

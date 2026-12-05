@@ -112,7 +112,6 @@ static atomic_int avatar_result,avatar_cancel;
 static unsigned char avatar_rgba[128*128*4];
 static char avatar_name[17];
 static float welcome_age;
-static int shared_intro_brand;
 #define INTRO_END 9.6f
 static int music_enabled=1, music_volume=100, sfx_enabled=1;
 static atomic_int sfx_event,sfx_on,sfx_level;
@@ -1327,14 +1326,14 @@ static void welcome_draw(void){
         return;
     }
     float age=t-8.2f,m=smooth01((age-.2f)/.85f),a=smooth01(age/.35f);
-    if(!shared_intro_brand){if(welcome_logo){float w=238,h=w*vita2d_texture_get_height(welcome_logo)/vita2d_texture_get_width(welcome_logo);float x=480-w/2+(52-(480-w/2))*m,y=272-h/2+(31-(272-h/2))*m;vita2d_draw_texture_tint_scale(welcome_logo,x,y,w/vita2d_texture_get_width(welcome_logo),h/vita2d_texture_get_height(welcome_logo),opacity(C(255,255,255,(int)(255*a))));}
-    else {float x=400+(55-400)*m,y=280+(79-280)*m;text(x,y,1.75f,C(255,255,255,(int)(255*a)),"PS VITA");}}
+    if(welcome_logo){float w=238,h=w*vita2d_texture_get_height(welcome_logo)/vita2d_texture_get_width(welcome_logo);float x=480-w/2+(52-(480-w/2))*m,y=272-h/2+(31-(272-h/2))*m;vita2d_draw_texture_tint_scale(welcome_logo,x,y,w/vita2d_texture_get_width(welcome_logo),h/vita2d_texture_get_height(welcome_logo),opacity(C(255,255,255,(int)(255*a))));}
+    else {float x=400+(55-400)*m,y=280+(79-280)*m;text(x,y,1.75f,C(255,255,255,(int)(255*a)),"PS VITA");}
     float f=smooth01((age-1.05f)/.35f);
     centered(480,252,1.05f,C(255,255,255,(int)(255*f)),"Welcome Back to PlayStation");
     centered(480,291,.80f,C(255,255,255,(int)(255*f)),"Press the X button to use the controller.");
 }
 static void login_draw(void){
-    if(!shared_intro_brand)brand_draw(1.f);
+    brand_draw(1.f);
     centered(480,138,1.03f,WHITE,"Who is using this controller?");
     const char *names[]={"New User",player_name,"Guest"};
     for(int i=0;i<3;i++){
@@ -1425,25 +1424,9 @@ static void home_draw(void){
     }
     if(count==0&&zone!=FUNCTIONS)text(72,445,.85,LIGHT,"No titles detected. Open Settings > Refresh; send session.log.");
 }
-static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System","Account Management","Notifications","Devices","Storage","Date and Time","Accessibility","Parental Controls","Application Saved Data Management","System Software Update","Remote Play Connection Settings","Power Save Settings","Initialization"};
-static const int settings_order[]={0,11,6,12,1,7,13,14,3,8,9,2,10,4,16,15,5,17};
-#define SETTINGS_COUNT ((int)(sizeof settings_order/sizeof settings_order[0]))
-static const int settings_icons[]={1,2,5,3,1,5,2,1,5,5,1,1,2,5,5,5,6,5};
-static const char *const settings_preview[][5]={
-    {"Sign In","Account Information","Privacy Settings",NULL},
-    {"Pop-Up Notifications","Notifications When Friends Go Online",NULL},
-    {"Bluetooth Devices","Audio Devices","Controllers","External Keyboard","Mouse"},
-    {"System Storage","Extended Storage",NULL},
-    {"Date and Time Settings","Date Format","Time Format",NULL},
-    {"Zoom","Invert Colors","Larger Text","High Contrast",NULL},
-    {"PS4 System Restrictions","Family Management",NULL},
-    {"Saved Data in System Storage","Saved Data in Online Storage","Saved Data on USB Storage Device",NULL},
-    {"System Software Update",NULL},
-    {"Enable Remote Play","Add Device","Connection Status",NULL},
-    {"Set Time Until PS4 Enters Rest Mode","Set Features Available in Rest Mode","Set Time Until Controllers Turn Off",NULL},
-    {"Restore Default Settings","Initialize PS4",NULL}
-};
-static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,4};if(g<6)return n[g];int i=0;while(i<5&&settings_preview[g-6][i])i++;return i;}
+static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System"};
+static const int settings_icons[]={1,2,5,3,1,5};
+static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,4+2*ORBIS_EGG_TEST};return n[g];}
 static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 #include "gallery.h"
@@ -1460,9 +1443,8 @@ static void settings_draw(void){
     page_title(zone==SETTINGS? "Settings":settings_groups[settings_group]);page_footer();
     float x=144,base=91,w=670;
     if(zone==SETTINGS){
-        int first=setting>7?setting-7:0;
-        for(int i=first;i<SETTINGS_COUNT&&i<first+8;i++){int g=settings_order[i];float y=base+(i-first)*43.f;if(i==setting)setting_selection(x,y,w);setting_line(x,y,w,settings_groups[g],NULL,settings_icons[g]);}
-        float bar=344.f*8/SETTINGS_COUNT;box(x+w+18,base,2,344,C(170,210,255,60));box(x+w+18,base+(344-bar)*first/(SETTINGS_COUNT-8),3,bar,LIGHT);
+        setting_selection(x,base+settings_focus*43.f,w);
+        for(int i=0;i<6;i++)setting_line(x,base+i*43.f,w,settings_groups[i],NULL,settings_icons[i]);
     }else{
         int g=settings_group,n=settings_rows(g);x+=28.f*(1-smooth01(settings_age));
         char mv[32],sv[32];snprintf(mv,sizeof mv,"%d%%",music_volume);snprintf(sv,sizeof sv,"%d%%",sfx_volume);
@@ -1472,50 +1454,34 @@ static void settings_draw(void){
         else if(g==2){labels[0]="Moving background";values[0]=dynamic_theme?"On":"Off";labels[1]="Game backgrounds";values[1]=game_art?"On":"Off";}
         else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;}
         else if(g==4){for(int i=0;i<LANG_COUNT;i++){labels[i]=lang_names[i];values[i]=i==language?"✓":NULL;}}
-        else if(g==5){labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";}
-        else {for(int i=0;i<n;i++)labels[i]=settings_preview[g-6][i];text(x,448,.72f,LIGHT,"Local preview - PS4 system service unavailable.");}
+        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";if(ORBIS_EGG_TEST){labels[4]="Test browser surprise";labels[5]="Test PSN surprise";}}
         setting_selection(x,base+sub_focus*43.f,w);
         for(int i=0;i<n;i++)setting_line(x,base+i*43.f,w,labels[i],values[i],-1);
     }
 }
-/* Local PS4-style social pages: navigation is real, network actions are previews. */
-static const char *const social_tabs[9][7]={
-    {"Notifications","Downloads","Uploads",NULL},
-    {"Search","All Friends","Online","Friend Requests","Players Met","Custom Lists",NULL},
-    {"New Message","All Messages","Favorites",NULL},
-    {"Overview","Games","Friends","Media","Edit Profile",NULL},
-    {"All Trophies","PS Vita","Recent Trophies",NULL},
-    {"Overview","Monthly Games","Discounts","My Membership",NULL},
-    {"Search","My Communities","Discover","Trending","Games","Create Community",NULL},
-    {"Featured","Upcoming","My Events","Create Event",NULL},
-    {"Create Party","Join Party","Recent Parties",NULL}
-};
-static int social_tabs_count(int page){int n=0;while(n<7&&social_tabs[page][n])n++;return n;}
 static void social_draw(void){
     const char *titles[]={"Notifications","Friends","Messages","Profile","Trophies","PlayStation Plus","Communities","Events","Party"};
-    const int icons[]={1,2,3,7,4,0,9,10,11};
     page_title(titles[social_page]);page_footer();
     if(social_page==3){
-        if(avatar_tex&&profile==1)fit_art(avatar_tex,62,98,94,94,1);else glyph(I_USER,78,112,64,LIGHT);
-        text(180,142,1.15f,WHITE,profile==1?player_name:profile==2?"Guest":"New User");
-        text(180,171,.75f,LIGHT,"Local launcher profile");
-        setting_selection(62,216+social_item*43.f,274);
-        setting_line(62,216,274,"Switch User",NULL,1);setting_line(62,259,274,"Log Out",NULL,6);
-        text(375,235,.95f,WHITE,"Overview");box(375,250,510,1,C(140,193,248,80));
-        text(375,282,.77f,LIGHT,"Games and activity");char b[64];snprintf(b,sizeof b,"%d installed titles",count);text(375,309,.83f,WHITE,b);return;
+        if(avatar_tex&&profile==1)fit_art(avatar_tex,75,108,112,112,1);else glyph(I_USER,90,123,80,LIGHT);
+        text(209,149,1.1f,WHITE,profile==1?player_name:profile==2?"Guest":"New User");
+        if(profile==1&&atomic_load(&social_state)==3)ui_icon(7,194,129,10);
+        text(209,184,.8f,LIGHT,"Local launcher profile");
+        setting_selection(76,255+social_item*43.f,400);
+        setting_line(76,255,400,"Switch User",NULL,1);
+        setting_line(76,298,400,"Log Out",NULL,6);
+    }else if(social_page==1){
+        setting_selection(60,105,240);setting_line(60,105,240,"All Friends",NULL,2);
+        int n=atomic_load(&social_count);
+        if(atomic_load(&social_ready)>0&&n>=0){char b[128];snprintf(b,sizeof b,"%s: %d",tr("Friends registered"),n);text(350,137,.9f,WHITE,b);text(350,178,.8f,LIGHT,"Online count unavailable.");}
+        else text(350,137,.85f,LIGHT,"Local profile - offline");
+    }else if(social_page==0){
+        setting_selection(144,100,670);setting_line(144,100,670,"Notifications",NULL,1);text(159,175,.88f,LIGHT,"No local notices.");
+    }else{
+        setting_selection(144,100,670);const int icons[]={1,2,3,-1,4,0,9,10,11};
+        setting_line(144,100,670,titles[social_page],NULL,icons[social_page]);
+        text(159,175,.88f,LIGHT,social_page==5?"Local profile - no subscription service":"Offline mode - no PSN service");
     }
-    int n=social_tabs_count(social_page);
-    box(46,92,218,376,C(5,30,89,115));
-    for(int i=0;i<n;i++){float y=103+i*43.f;if(i==social_item)setting_selection(50,y,210);setting_line(50,y,210,social_tabs[social_page][i],NULL,icons[social_page]);}
-    text(292,118,1.f,WHITE,social_tabs[social_page][social_item]);box(292,130,608,1,C(140,193,248,90));
-    if(social_page==1&&social_item==1&&atomic_load(&social_ready)>0&&atomic_load(&social_count)>=0){char b[96];snprintf(b,sizeof b,"Friends registered: %d",atomic_load(&social_count));text(292,167,.88f,WHITE,b);}
-    else if(social_page==6&&(social_item==2||social_item==3||social_item==4)){
-        const char *names[]={"PlayStation Community","PS Vita Homebrew","Gaming Community"};
-        for(int i=0;i<3;i++){float y=144+i*94;box(292,y,608,84,C(44,106,189,105));ui_icon(9,307,y+13,58);text(385,y+29,.90f,WHITE,names[i]);text(385,y+54,.68f,LIGHT,"Sample community - offline");}
-    }else if(social_page==4){text(292,166,.88f,LIGHT,"Trophy information is not connected to PSN.");}
-    else if(social_page==0){text(292,165,.88f,LIGHT,"No local notices.");}
-    else {text(292,166,.88f,LIGHT,"No items available offline.");}
-    text(292,456,.63f,LIGHT,"Local preview - no PSN connection");
 }
 static int news_items[8],news_count;
 static void news_build(void){
@@ -1620,7 +1586,7 @@ static void move_zone(int z){
     if(z==SETTINGS&&zone!=SETTINGS_SUB){setting=0;settings_focus=0;}
     if(z==HOME||z==FUNCTIONS)home_sync();
     if(z!=LIBRARY)sort_open=0;
-    zone=z;option_open=0;if(z==WELCOME)welcome_age=page_from==LOGIN?INTRO_END:8.2f;if(z==POWER_MENU)power_pos=0;music_update();if(z==LIBRARY&&page_from!=INFO_PAGE){cat_focus=1;rebuild_library();}
+    zone=z;option_open=0;if(z==WELCOME)welcome_age=8.2f;if(z==POWER_MENU)power_pos=0;music_update();if(z==LIBRARY&&page_from!=INFO_PAGE){cat_focus=1;rebuild_library();}
 }
 static void launch(void){
     if(selected>=count){int k=selected-count;system_pos=0;system_page=k;
@@ -1696,12 +1662,12 @@ static void input(unsigned p){
             if(p&SCE_CTRL_UP)social_item=0;
             if(p&SCE_CTRL_DOWN)social_item=1;
             if(p&SCE_CTRL_CROSS)move_zone(LOGIN);
-        }else {int n=social_tabs_count(social_page);if(p&SCE_CTRL_UP)social_item=clamp(social_item-1,n-1);if(p&SCE_CTRL_DOWN)social_item=clamp(social_item+1,n-1);if(p&SCE_CTRL_CROSS)snprintf(status,sizeof status,"PSN service unavailable offline");}return;
+        }return;
     }
     if(zone==SETTINGS){
-        if(p&SCE_CTRL_UP)setting=clamp(setting-1,SETTINGS_COUNT-1);
-        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,SETTINGS_COUNT-1);
-        if(p&SCE_CTRL_CROSS){settings_group=settings_order[setting];move_zone(SETTINGS_SUB);}return;
+        if(p&SCE_CTRL_UP)setting=clamp(setting-1,5);
+        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,5);
+        if(p&SCE_CTRL_CROSS){settings_group=setting;move_zone(SETTINGS_SUB);}return;
     }
     if(zone==SETTINGS_SUB){
         int g=settings_group;
@@ -1715,8 +1681,7 @@ static void input(unsigned p){
             else if(g==2){if(settings_item==0)dynamic_theme=!dynamic_theme;else game_art=!game_art;save_theme();}
             else if(g==3){if(settings_item==0)music_toggle();else if(settings_item==2){sfx_enabled=!sfx_enabled;music_save();}else {int *v=settings_item==1?&music_volume:&sfx_volume;*v=*v>=100?0:*v+10;music_save();}}
             else if(g==4){language=settings_item;locale_save();}
-            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}}
-            else if(g>=6){snprintf(status,sizeof status,"PS4 system service unavailable in this local preview.");}
+            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(ORBIS_EGG_TEST){if(settings_item==4){system_page=SYS_BROWSER;offline_enter(SYS_BROWSER);move_zone(SYSTEM_PAGE);browser_notice=1;egg_try(1,1);}else if(settings_item==5)egg_try(2,1);}}
         }return;
     }else if(zone==LIBRARY){
         if(cat_focus){
@@ -1768,8 +1733,8 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.32 boot; PS4-style native pages and stable login logo");flush_log();
-    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.32\n",v);fclose(v);}}
+    log_event("VitaOrbis 00.31 boot; reference-inspired native intro background");flush_log();
+    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.31\n",v);fclose(v);}}
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -1830,7 +1795,6 @@ int main(void){
         int actual=zone;
         if(actual==WELCOME)welcome_age+=dt;
         float m=smooth01(page_age/.36f);
-        shared_intro_brand=m<1.f&&((actual==LOGIN&&page_from==WELCOME)||(actual==WELCOME&&page_from==LOGIN));
         if(m<1.f&&page_from!=actual&&page_from!=PHOTO_VIEW&&page_from!=VIDEO_VIEW&&actual!=VIDEO_VIEW&&actual!=PHOTO_VIEW){
             zone=page_from;ui_alpha=1.f-m;ui_y=-16.f*m;
             if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS||zone==POWER_MENU||zone==SAFETY_MENU||zone==SETTINGS_SUB||zone==SOCIAL_PAGE||zone==INFO_PAGE||zone==GALLERY||zone==PHOTO_VIEW||zone==VIDEO_VIEW||zone==SYSTEM_PAGE)list_draw();else home_draw();
@@ -1838,8 +1802,6 @@ int main(void){
         zone=actual;ui_alpha=actual==VIDEO_VIEW||actual==PHOTO_VIEW?1.f:m;ui_y=actual==VIDEO_VIEW||actual==PHOTO_VIEW?0.f:20.f*(1.f-m);
         if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS||zone==POWER_MENU||zone==SAFETY_MENU||zone==SETTINGS_SUB||zone==SOCIAL_PAGE||zone==INFO_PAGE||zone==GALLERY||zone==PHOTO_VIEW||zone==VIDEO_VIEW||zone==SYSTEM_PAGE)list_draw();else home_draw();
         ui_alpha=1.f;ui_y=0;
-        if(shared_intro_brand)brand_draw(1.f);
-        shared_intro_brand=0;
         draw_home_footer();draw_options();
         if(launch_mix>0)box(0,0,960,544,C(0,0,0,(int)(255*smooth01(launch_mix))));
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}
