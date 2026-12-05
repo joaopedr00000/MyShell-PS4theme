@@ -19,6 +19,9 @@
 #include <time.h>
 #include <errno.h>
 #include <stdarg.h>
+#include <stdatomic.h>
+#include <psp2/audioout.h>
+#include <vorbis/vorbisfile.h>
 #ifdef HAVE_SQLITE3
 #include <sqlite3.h>
 #endif
@@ -50,6 +53,9 @@ static App apps[MAX_APPS];
 static int count, selected, function, profile, running=1;
 enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS };
 static int zone=LOGIN, setting=0, lib_top;
+static int music_enabled=1;
+static atomic_int music_active, music_stop, music_state, music_rc;
+static SceUID music_thread=-1;
 static vita2d_pgf *font;
 static char status[160];
 static float content_y=104, function_y=-100, scroll;
@@ -63,6 +69,74 @@ static int status_frames=0;
 static uint16_t u16(const unsigned char *p) { return p[0]|((uint16_t)p[1]<<8); }
 static uint32_t u32(const unsigned char *p) { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 
+/* Decode only one 1024-frame block at a time, on a lower-priority worker.
+   All Vorbis and audio-port operations belong to this worker. */
+static int music_worker(SceSize args,void *arg){
+    (void)args;(void)arg;
+    FILE *f=fopen("app0:/audio/main.ogg","rb");
+    if(!f)f=fopen(DATA "/audio/main.ogg","rb");
+    if(!f){atomic_store(&music_rc,errno);atomic_store(&music_state,2);return 0;}
+    OggVorbis_File vf;
+    int rc=ov_open(f,&vf,NULL,0);
+    if(rc<0){fclose(f);atomic_store(&music_rc,rc);atomic_store(&music_state,3);return 0;}
+    vorbis_info *vi=ov_info(&vf,-1);
+    if(!vi||vi->rate!=48000||vi->channels!=2){atomic_store(&music_rc,-1);atomic_store(&music_state,3);ov_clear(&vf);return 0;}
+    int port=-1;
+    short pcm[2048] __attribute__((aligned(64)));
+    atomic_store(&music_state,1);
+    while(!atomic_load(&music_stop)){
+        if(!atomic_load(&music_active)){
+            if(port>=0){sceAudioOutReleasePort(port);port=-1;}
+            sceKernelDelayThread(20000);continue;
+        }
+        if(port<0){
+            port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM,1024,48000,SCE_AUDIO_OUT_MODE_STEREO);
+            if(port<0)port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,1024,48000,SCE_AUDIO_OUT_MODE_STEREO);
+            if(port<0){atomic_store(&music_rc,port);atomic_store(&music_state,4);break;}
+            int vol[2]={16384,16384};
+            rc=sceAudioOutSetVolume(port,SCE_AUDIO_VOLUME_FLAG_L_CH|SCE_AUDIO_VOLUME_FLAG_R_CH,vol);
+            if(rc<0){atomic_store(&music_rc,rc);atomic_store(&music_state,4);break;}
+        }
+        int got=0,attempts=0,section=0;
+        memset(pcm,0,sizeof pcm);
+        while(got<(int)sizeof pcm&&attempts++<16&&!atomic_load(&music_stop)){
+            long n=ov_read(&vf,(char*)pcm+got,sizeof pcm-got,0,2,1,&section);
+            if(n>0){got+=(int)n;continue;}
+            if(n==0){rc=ov_pcm_seek(&vf,0);if(rc==0)continue;}
+            else if(n==OV_HOLE)continue;
+            else rc=(int)n;
+            atomic_store(&music_rc,rc);atomic_store(&music_state,3);goto done;
+        }
+        if(!got){atomic_store(&music_rc,-2);atomic_store(&music_state,3);break;}
+        if(!atomic_load(&music_active)||atomic_load(&music_stop))continue;
+        rc=sceAudioOutOutput(port,pcm);
+        if(rc<0){atomic_store(&music_rc,rc);atomic_store(&music_state,4);break;}
+        atomic_store(&music_state,5);
+    }
+done:
+    if(port>=0)sceAudioOutReleasePort(port);
+    ov_clear(&vf);return 0;
+}
+static void music_update(void){atomic_store(&music_active,music_enabled&&zone!=LOGIN);}
+static void music_start(void){
+    FILE *f=fopen(DATA "/music.cfg","r");
+    if(f){int v;if(fscanf(f,"%d",&v)==1)music_enabled=!!v;fclose(f);}
+    music_thread=sceKernelCreateThread("orbisBGM",music_worker,0x10000110,128*1024,0,0,NULL);
+    if(music_thread<0){atomic_store(&music_rc,music_thread);atomic_store(&music_state,4);return;}
+    int rc=sceKernelStartThread(music_thread,0,NULL);
+    if(rc<0){sceKernelDeleteThread(music_thread);music_thread=-1;atomic_store(&music_rc,rc);atomic_store(&music_state,4);}
+    music_update();
+}
+static void music_shutdown(void){
+    atomic_store(&music_active,0);atomic_store(&music_stop,1);
+    if(music_thread>=0){sceKernelWaitThreadEnd(music_thread,NULL,NULL);sceKernelDeleteThread(music_thread);music_thread=-1;}
+}
+static void music_toggle(void){
+    music_enabled=!music_enabled;music_update();
+    FILE *f=fopen(DATA "/music.cfg","w");
+    if(f){fprintf(f,"%d\n",music_enabled);fclose(f);}
+    log_event("music enabled=%d",music_enabled);
+}
 static int valid_id(const char *s) {
     if(strlen(s)!=9) return 0;
     for(int i=0;i<9;i++) if(!((s[i]>='A'&&s[i]<='Z')||(s[i]>='0'&&s[i]<='9'))) return 0;
@@ -568,8 +642,8 @@ static void home_draw(void){
 static void list_draw(void){
     topbar();text(75,104,1.5,WHITE,zone==SETTINGS?"Settings":"Library");
     if(zone==SETTINGS){
-        const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off","Refresh installed titles","Diagnostics","Return to home"};
-        for(int i=0;i<5;i++){float y=133+i*65;gradient(75,y,810,54,C(40,116,190,125),C(15,55,120,125));text(92,y+34,.95,WHITE,rows[i]);if(i==setting)outline(75,y,810,54);}
+        const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off",music_enabled?"Menu music: On":"Menu music: Off","Refresh installed titles","Diagnostics","Return to home"};
+        for(int i=0;i<6;i++){float y=126+i*55;gradient(75,y,810,47,C(40,116,190,125),C(15,55,120,125));text(92,y+31,.95,WHITE,rows[i]);if(i==setting)outline(75,y,810,47);}
     }else{
         for(int i=0;i<CAT_COUNT;i++){
             float y=145+i*51;box(55,y,225,44,C(18,71,139,185));
@@ -591,13 +665,15 @@ static void list_draw(void){
 }
 static void move_zone(int z){
     if(zone!=z)log_event("zone %d -> %d",zone,z);
-    zone=z;if(z==LIBRARY){cat_focus=1;rebuild_library();}
+    zone=z;music_update();if(z==LIBRARY){cat_focus=1;rebuild_library();}
 }
 static void launch(void){
     if(selected>=count){move_zone(LIBRARY);return;}
     char uri[80];snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",apps[selected].id);
     log_event("launch request id=%s",apps[selected].id);flush_log();
+    atomic_store(&music_active,0);
     int rc=sceAppMgrLaunchAppByUri(0xFFFFF,uri);
+    if(rc<0)music_update();
     log_event("launch result id=%s rc=%08X",apps[selected].id,(unsigned)rc);flush_log();
     if(rc<0)snprintf(status,sizeof status,"Launch failed: %08X",(unsigned)rc);
     else {apps[selected].recent=++recent_counter;save_history();running=0;}
@@ -621,13 +697,14 @@ static void input(unsigned p){
     if(p&SCE_CTRL_START){move_zone(LIBRARY);return;}
     if(p&SCE_CTRL_CIRCLE){if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}move_zone(zone==HOME?LOGIN:HOME);return;}
     if(zone==SETTINGS){
-        if(p&SCE_CTRL_UP)setting=clamp(setting-1,4);
-        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,4);
+        if(p&SCE_CTRL_UP)setting=clamp(setting-1,5);
+        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,5);
         if(p&SCE_CTRL_CROSS){
             if(setting==0){dynamic_theme=!dynamic_theme;save_theme();}
             else if(setting==1){game_art=!game_art;save_theme();}
-            else if(setting==2){clear_icons();scan();memset(tile_scale,0,sizeof tile_scale);}
-            else if(setting==3)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");
+            else if(setting==2)music_toggle();
+            else if(setting==3){clear_icons();scan();memset(tile_scale,0,sizeof tile_scale);}
+            else if(setting==4)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");
             else move_zone(HOME);
         }
     }else if(zone==LIBRARY){
@@ -673,7 +750,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.06 boot; audio disabled; extended filesystem access");flush_log();
+    log_event("VitaOrbis 00.07 boot; OGG menu music; extended filesystem access");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -681,6 +758,7 @@ int main(void){
     font=vita2d_load_default_pgf();if(!font){log_event("font load failed");vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     scan();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    music_start();int last_music=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
     unsigned frames=0,slow=0;last_flush=prev;
@@ -697,6 +775,7 @@ int main(void){
         if(buttons==last && buttons){repeat++;if(repeat>=20&&(repeat-20)%6==0)press|=buttons&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT|SCE_CTRL_UP|SCE_CTRL_DOWN);}
         else repeat=0;
         last=buttons;input(press);if(!running)break;
+        int ms=atomic_load(&music_state);if(ms!=last_music){log_event("music state=%d rc=%08X",ms,(unsigned)atomic_load(&music_rc));last_music=ms;}
         update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt/3.f;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
@@ -719,6 +798,7 @@ int main(void){
         }
         if(now-last_flush>=1000000){flush_log();last_flush=now;}
     }
+    music_shutdown();
     log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
     clear_icons();vita2d_free_pgf(font);vita2d_fini();return 0;
 }
