@@ -34,3 +34,7 @@
 **Apoyar el proyecto:** https://www.paypal.com/paypalme/alvadesigns00
 
 Antes de publicar, verificá que tenés permiso para redistribuir imágenes, música, fuentes e iconos de terceros incluidos en el VPK.
+
+## VitaOrbis — agradecimiento para la próxima versión
+
+Un agradecimiento especial a **OlitroxBoii134** por ayudar a probar VitaOrbis en PS Vita y compartir sus comentarios.

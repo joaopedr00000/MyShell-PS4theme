@@ -2,6 +2,10 @@
 
 PS4-inspired personalization for the original MyShell launcher. [Build, install and native UI roadmap](docs/PS4_COMPANION.md). This repository does not contain the launcher source or a modified VPK.
 
+## VitaOrbis — acknowledgments
+
+Special thanks to **OlitroxBoii134** for helping test VitaOrbis on PS Vita and providing valuable feedback.
+
 ---
 
 # MyShell v1.4.0 🎮

@@ -55,3 +55,7 @@ Thank you to everyone following and supporting MyShell. This update is another s
 **Bug reports:** https://github.com/ALVA-Store/MyShell/issues
 
 **Support development:** https://www.paypal.com/paypalme/alvadesigns00
+
+## VitaOrbis — acknowledgment for the next release
+
+Special thanks to **OlitroxBoii134** for helping test VitaOrbis on PS Vita and providing valuable feedback.

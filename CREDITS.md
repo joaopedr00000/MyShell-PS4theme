@@ -2,6 +2,10 @@
 
 MyShell — independent homebrew project for PS Vita.
 
+### VitaOrbis testing
+
+- **OlitroxBoii134** — PS Vita tester; thank you for helping test VitaOrbis and sharing feedback.
+
 ### Technologies and services used or referenced
 
 - PS Vita homebrew ecosystem, **VitaSDK** and **vita2d**.

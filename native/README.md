@@ -1,5 +1,7 @@
 # VitaOrbis native alpha (00.01)
 
+**Special thanks:** OlitroxBoii134 — PS Vita tester who helped test VitaOrbis and provided valuable feedback. This acknowledgment is also included in the next VitaOrbis release notes and under Settings > System in the app.
+
 Standalone native C/VitaSDK implementation, not a modified MyShell binary. Title ID ORBS00001, independent data directory ux0:/data/VitaOrbis/. No plugin, system replacement or automatic boot. MyShell source is unavailable in the public fork.
 
 Build with VitaSDK (including libvita2d) using `cmake -S native -B build && cmake --build build`. The GitHub Actions workflow builds an unsigned-homebrew VPK artifact, not a public release. Install on a homebrew-enabled Vita using VitaShell only after successful compilation. No hardware test has been performed.
