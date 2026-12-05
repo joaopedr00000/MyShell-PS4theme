@@ -98,7 +98,7 @@ static float smooth01(float t){t=fminf(1.f,fmaxf(0.f,t));return t*t*(3.f-2.f*t);
 static unsigned opacity(unsigned c){return (c&0x00ffffffu)|((unsigned)(((c>>24)&255u)*fminf(1.f,fmaxf(0.f,ui_alpha)))<<24);}
 static int home_zone(int z){return z==HOME||z==DETAILS||z==FUNCTIONS;}
 static int dynamic_theme=1, game_art=1;
-static float scene_time=0;
+static float scene_time=0,theme_mix=0,scroll_motion=0;
 static float tile_scale[MAX_APPS+1],tile_x[MAX_APPS+1],tile_size[MAX_APPS+1];
 static unsigned art_loads,art_hits,art_misses,bg_loads;
 static uint64_t art_us,art_max_us;
@@ -382,10 +382,31 @@ static void rebuild_library(void){
 typedef struct { int index, stamp; vita2d_texture *tex; } Cache;
 static Cache icons[CACHE];
 static int stamp;
-static vita2d_texture *bg_current;
-static int bg_index=-2,bg_wanted=-2;
-static uint64_t bg_since;
-static float bg_fade=0;
+/* Three bounded, render-thread-owned background textures. A transition
+   protects both endpoints from eviction; -1 is the continuously animated theme. */
+#define BG_CACHE 3
+typedef struct {int index;unsigned stamp;vita2d_texture *tex;} BgEntry;
+static BgEntry backgrounds[BG_CACHE];
+static unsigned char bg_missing[MAX_APPS];
+static int bg_front=-1,bg_next=-1,bg_wanted=-2;
+static uint64_t bg_since,bg_browse_until;
+static float bg_mix=1.f;
+static unsigned bg_cache_hits,bg_transitions,bg_evictions;
+static int bg_find(int ix){
+    if(ix<0)return -1;
+    for(int i=0;i<BG_CACHE;i++)if(backgrounds[i].tex&&backgrounds[i].index==ix)return i;
+    return -1;
+}
+static void bg_switch(int to){
+    if(bg_mix<1.f||to==bg_front)return;
+    bg_next=to;bg_mix=0;bg_transitions++;
+    if(to>=0)backgrounds[to].stamp=++stamp;
+}
+static void bg_advance(void){
+    if(bg_mix<1.f){bg_mix=fminf(1.f,bg_mix+dt/.39f);
+        if(bg_mix>=1.f){bg_front=bg_next;bg_next=-1;}
+    }
+}
 static unsigned art_epoch=1;
 static atomic_int loader_state,loader_stop;
 static SceUID loader_thread=-1;
@@ -413,8 +434,8 @@ static int xml_name(const char *dir,int background,char *out,size_t cap){
     size_t len=(size_t)(q-p);if(!len||len>=cap)return 0;memcpy(out,p,len);out[len]=0;return safe_name(out);
 }
 static int dimensions_ok(unsigned w,unsigned h,int bg){
-    unsigned lim=bg?1280:512;
-    return w&&h&&w<=lim&&h<=lim&&(uint64_t)w*h<=(bg?1048576u:262144u);
+    unsigned lim=bg?1920:512;
+    return w&&h&&w<=lim&&h<=lim&&(uint64_t)w*h<=(bg?2073600u:262144u);
 }
 typedef struct {struct jpeg_error_mgr base;jmp_buf jump;} JpegError;
 typedef struct {struct jpeg_decompress_struct c;JpegError err;FILE *f;unsigned char *pixels,*row;int created;} JpegWork;
@@ -428,6 +449,7 @@ static unsigned char *decode_jpeg(const char *path,int bg,unsigned *w,unsigned *
     jpeg_create_decompress(&j->c);j->created=1;jpeg_stdio_src(&j->c,j->f);
     jpeg_read_header(&j->c,TRUE);
     if(!dimensions_ok(j->c.image_width,j->c.image_height,bg))goto done;
+    if(bg&&(j->c.image_width>960||j->c.image_height>960)){j->c.scale_num=1;j->c.scale_denom=2;}
     j->c.out_color_space=JCS_RGB;jpeg_start_decompress(&j->c);
     *w=j->c.output_width;*h=j->c.output_height;
     if(!dimensions_ok(*w,*h,bg)||j->c.output_components!=3)goto done;
@@ -471,6 +493,7 @@ static int load_art_cpu(const char *path,ArtJob *a){
     if(max>limit){
         unsigned nw=w*limit/max,nh=h*limit/max;if(!nw)nw=1;if(!nh)nh=1;
         unsigned char *small=malloc((size_t)nw*nh*4);
+        if(!small){free(p);return 0;}
         if(small){
             for(unsigned y=0;y<nh;y++)for(unsigned x=0;x<nw;x++)
                 memcpy(small+((size_t)y*nw+x)*4,p+((size_t)(y*h/nh)*w+x*w/nw)*4,4);
@@ -555,8 +578,8 @@ static void clear_icons(void){
     art_epoch++;
     vita2d_wait_rendering_done();
     for(int i=0;i<CACHE;i++){if(icons[i].tex)vita2d_free_texture(icons[i].tex);icons[i]=(Cache){.index=-1};}
-    if(bg_current)vita2d_free_texture(bg_current);
-    bg_current=NULL;bg_index=bg_wanted=-2;bg_fade=0;
+    for(int i=0;i<BG_CACHE;i++){if(backgrounds[i].tex)vita2d_free_texture(backgrounds[i].tex);backgrounds[i]=(BgEntry){.index=-1};}
+    memset(bg_missing,0,sizeof bg_missing);bg_front=bg_next=-1;bg_wanted=-2;bg_mix=1;bg_since=bg_browse_until=0;
     memset(tile_scale,0,sizeof tile_scale);
 }
 static int cache_slot(int ix){
@@ -582,7 +605,21 @@ static void accept_art(const unsigned char *keep,int wanted){
     if(!job.pixels)art_misses++;
     int valid=job.epoch==art_epoch&&ix>=0&&ix<count&&!strcmp(job.id,apps[ix].id);
     if(valid&&job.bg&&ix==wanted){
-        bg_current=upload_art(&job);bg_index=ix;bg_fade=0;
+        if(!job.pixels)bg_missing[ix]=1;
+        else if(bg_find(ix)<0){
+            int slot=-1;
+            for(int i=0;i<BG_CACHE;i++){
+                if(i==bg_front||i==bg_next)continue;
+                if(!backgrounds[i].tex){slot=i;break;}
+                if(slot<0||backgrounds[i].stamp<backgrounds[slot].stamp)slot=i;
+            }
+            if(slot>=0){
+                if(backgrounds[slot].tex){vita2d_free_texture(backgrounds[slot].tex);backgrounds[slot].tex=NULL;bg_evictions++;}
+                vita2d_texture *t=upload_art(&job);
+                backgrounds[slot]=(BgEntry){ix,++stamp,t};
+                if(!t)bg_missing[ix]=1; /* avoid repeated allocation failure until refresh */
+            }
+        }
     }else if(valid&&!job.bg&&keep[ix]&&cache_slot(ix)<0){
         int slot=free_slot(keep);
         if(slot>=0){
@@ -595,6 +632,8 @@ static void accept_art(const unsigned char *keep,int wanted){
 }
 static void update_layout(void){
     page_age=fminf(1.f,page_age+dt);focus_age=fminf(1.f,focus_age+dt);
+    float target_theme=zone==WELCOME||zone==LOGIN?0.f:1.f;
+    theme_mix+=(target_theme-theme_mix)*(1-expf(-3.5f*dt));
     float k=1-expf(-15*dt);
     option_mix+=( (option_open?1.f:0.f)-option_mix)*(1-expf(-19*dt));
     if(fabsf(option_mix-(option_open?1.f:0.f))<.002f)option_mix=option_open?1.f:0.f;
@@ -623,7 +662,9 @@ static void update_layout(void){
     }
     /* Anchor selected tile near the left, even at the end of the row. */
     float target=fmaxf(0,tile_x[selected]-124);
-    scroll+=(target-scroll)*(1-expf(-19*dt));
+    float old_scroll=scroll;scroll+=(target-scroll)*(1-expf(-19*dt));
+    float velocity=fmaxf(-1.f,fminf(1.f,(scroll-old_scroll)/(dt*850.f)));
+    scroll_motion+=(velocity-scroll_motion)*(1-expf(-7.f*dt));
     if(fabsf(target-scroll)<.35f)scroll=target;
 }
 static void prepare_art(void){
@@ -645,23 +686,31 @@ static void prepare_art(void){
         for(int i=first*LIB_COLS;i<lib_count&&i<(first+LIB_ROWS+1)*LIB_COLS;i++){int ix=lib_items[i];if(!keep[ix]&&n<24){keep[ix]=1;queue[n++]=ix;}}
         /* Library uses the stable blue theme, not unrelated game backgrounds. */
     }
-    if(wanted!=bg_wanted){bg_wanted=wanted;bg_since=now;}
-    /* Old artwork must disappear immediately on a new selection.
-       Never composite two unrelated game images. */
-    if(bg_index!=bg_wanted){
-        /* Fade to the neutral theme rather than flashing instantly. */
-        if(bg_current&&bg_fade>0){bg_fade=fmaxf(0,bg_fade-dt*6.f);return;}
-        bg_fade=0;
-        if(bg_current){vita2d_free_texture(bg_current);bg_current=NULL;}
-        bg_index=-2;
+    if(wanted!=bg_wanted){
+        if(wanted>=0&&bg_wanted>=0&&now-bg_since<220000)bg_browse_until=now+280000;
+        bg_wanted=wanted;bg_since=now;
     }
+    bg_advance();
+    /* Consume worker results even during dissolves so scrolling never stalls. */
     accept_art(keep,wanted);
+    int quiet=wanted>=0&&now-bg_since>=260000&&now>=bg_browse_until;
+    int cached=bg_find(wanted);
+    if(bg_mix>=1.f){
+        if(wanted<0||(wanted>=0&&bg_missing[wanted])||now<bg_browse_until)bg_switch(-1);
+        else if(quiet&&cached>=0&&cached!=bg_front){bg_cache_hits++;bg_switch(cached);}
+        else if(now-bg_since>600000&&cached<0)bg_switch(-1);
+    }
     if(atomic_load(&loader_state)==0){
         int queued=0;
-        for(int i=0;i<n;i++){if(cache_slot(queue[i])<0){queue_art(queue[i],0);queued=1;break;}else art_hits++;}
-        if(!queued&&wanted>=0&&bg_index!=wanted&&now-bg_since>=450000)queue_art(wanted,1);
+        if(n>0&&cache_slot(queue[0])<0){queue_art(queue[0],0);queued=1;}
+        if(!queued&&quiet&&cached<0&&!bg_missing[wanted]){
+            queue_art(wanted,1);queued=1;
+        }
+        if(!queued)for(int i=0;i<n;i++){
+            if(cache_slot(queue[i])<0){queue_art(queue[i],0);break;}
+            else art_hits++;
+        }
     }
-    if(bg_current&&bg_index==wanted)bg_fade=fminf(1,bg_fade+dt*3.5f);
 }
 static void fit_art(vita2d_texture *t,float x,float y,float w,float h,int cover){
     float tw=vita2d_texture_get_width(t),th=vita2d_texture_get_height(t);
@@ -670,14 +719,26 @@ static void fit_art(vita2d_texture *t,float x,float y,float w,float h,int cover)
     if(cover){float sw=w/k,sh=h/k;vita2d_draw_texture_tint_part_scale(t,x,y+ui_y,(tw-sw)/2,(th-sh)/2,sw,sh,k,k,opacity(0xffffffffu));}
     else vita2d_draw_texture_tint_scale(t,x+(w-tw*k)/2,y+(h-th*k)/2+ui_y,k,k,opacity(0xffffffffu));
 }
-static void draw_bg(vita2d_texture *t,float alpha){
-    if(!t||alpha<=0)return;
+static void draw_bg(int slot,float alpha){
+    if(slot<0||slot>=BG_CACHE||alpha<=.001f||!backgrounds[slot].tex)return;
+    vita2d_texture *t=backgrounds[slot].tex;
     float w=vita2d_texture_get_width(t),h=vita2d_texture_get_height(t);
-    float k=fmaxf(960/w,544/h)*(dynamic_theme?1.055f:1.f);
-    float sw=960/k,sh=544/k;
-    float dx=(w-sw)*(.5f+(dynamic_theme?.22f*sinf(scene_time*.13f):0));
-    float dy=(h-sh)*(.5f+(dynamic_theme?.19f*cosf(scene_time*.11f):0));
-    vita2d_draw_texture_tint_part_scale(t,0,0,dx,dy,sw,sh,k,k,C(255,255,255,(int)(255*alpha)));
+    if(w<=0||h<=0)return;
+    float phase=scene_time*.105f+backgrounds[slot].index*.71f;
+    float zoom=dynamic_theme?1.075f+.024f*sinf(phase*.63f):1.f;
+    float k=fmaxf(960/w,544/h)*zoom,sw=960/k,sh=544/k;
+    float px=.5f+(dynamic_theme?.26f*sinf(phase)+.12f*scroll_motion:0);
+    float py=.5f+(dynamic_theme?.25f*cosf(phase*.79f):0);
+    px=fmaxf(0,fminf(1,px));py=fmaxf(0,fminf(1,py));
+    vita2d_draw_texture_tint_part_scale(t,0,0,(w-sw)*px,(h-sh)*py,sw,sh,k,k,C(255,255,255,(int)(255*alpha)));
+}
+/* Source-over compositing with complementary artwork weights, even when
+   one endpoint is the neutral theme. No offscreen framebuffer required. */
+static float draw_art_layers(void){
+    float m=smooth01(bg_mix),a=(bg_front>=0?.86f:0.f)*(1.f-m),b=(bg_next>=0?.86f:0.f)*m;
+    if(bg_mix>=1.f){a=bg_front>=0?.86f:0.f;b=0;}
+    draw_bg(bg_front,a/fmaxf(.14f,1.f-b));draw_bg(bg_next,b);
+    return a+b;
 }
 static void text(float x,float y,float scale,unsigned c,const char *s){vita2d_pgf_draw_text(font,x,y+ui_y,opacity(c),scale,s);}
 static void box(float x,float y,float w,float h,unsigned c){vita2d_draw_rectangle(x,y+ui_y,w,h,opacity(c));}
@@ -756,25 +817,50 @@ static void gradient(float x,float y,float w,float h,unsigned a,unsigned b){
     v[2]=(vita2d_color_vertex){x,y+h,.5f,b};v[3]=(vita2d_color_vertex){x+w,y+h,.5f,b};
     vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,4);
 }
+/* Broad translucent curved ribbons travelling around the entire screen,
+   not fixed horizontal sine waves. Four soft bands share each sampled curve. */
 static void ribbon(float t,int layer,int edge,float strength){
-    enum { N=33 };
-    vita2d_color_vertex *v=vita2d_pool_memalign(2*N*sizeof(*v),sizeof(float));if(!v)return;
+    enum { N=41,BANDS=4 };
+    (void)edge;
+    if(strength<.006f)return;
+    float ph=t*.112f+layer*1.45f;
+    float angle=-.40f+1.18f*sinf(ph*.83f);
+    float cs=cosf(angle),sn=sinf(angle);
+    float cx=480+220*sinf(ph*.66f+layer*.4f)+scroll_motion*18.f;
+    float cy=395-225*sinf(ph+layer*.38f);
+    float width=(layer?52.f:72.f)+18.f*sinf(ph*1.31f);
+    float bend=135.f+72.f*cosf(ph*.71f);
+    float px[N][BANDS+1],py[N][BANDS+1];
+    const float offsets[]={-1.6f,-.48f,-.09f,.14f,1.0f};
+    const float alphas[]={0,.12f,.88f,.44f,0};
     for(int i=0;i<N;i++){
-        float u=i/(float)(N-1),x=-24+1008*u;
-        float phase=u*5.1f+t*(.15f+.026f*layer)+layer*.83f;
-        float center=310+layer*23+83*sinf(phase)+38*sinf(phase*1.65f+.8f);
-        float width=(edge?2.5f:25.f+14.f*cosf(phase*.8f+layer));
-        float y=center+(edge?-9.f:0);
-        int a=(int)((edge?34:38-layer*4)*strength);
-        v[2*i]=(vita2d_color_vertex){x,y-width,.5f,C(55,181,255,0)};
-        v[2*i+1]=(vita2d_color_vertex){x,y+width,.5f,C(120,207,255,a)};
+        float u=2.f*i/(N-1)-1.f;
+        float xx=u*850.f,yy=bend*u*u+26.f*sinf(u*3.2f+ph);
+        float local=width*(.72f+.24f*cosf(u*2.4f+ph*.5f));
+        for(int j=0;j<=BANDS;j++){
+            float v=yy+offsets[j]*local;
+            px[i][j]=cx+xx*cs-v*sn;py[i][j]=cy+xx*sn+v*cs;
+        }
     }
-    vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,2*N);
+    for(int j=0;j<BANDS;j++){
+        vita2d_color_vertex *v=vita2d_pool_memalign(2*N*sizeof(*v),sizeof(float));if(!v)return;
+        for(int i=0;i<N;i++){
+            float u=2.f*i/(N-1)-1.f;
+            float glow=(.72f+.28f*cosf(u*2.f-ph*.35f))*strength*(layer?.62f:1.f);
+            int a=(int)(92*alphas[j]*glow),b=(int)(92*alphas[j+1]*glow);
+            v[2*i]=(vita2d_color_vertex){px[i][j],py[i][j],.5f,C(38,133,245,a)};
+            v[2*i+1]=(vita2d_color_vertex){px[i][j+1],py[i][j+1],.5f,C(82,186,255,b)};
+        }
+        vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,2*N);
+    }
 }
 static void backdrop(float t){
-    gradient(0,0,960,544,C(8,76,170,255),C(3,13,70,255));
-    gradient(0,0,960,280,C(5,27,111,110),C(4,65,156,0));
-    for(int i=0;i<3;i++)ribbon(t,i,0,1);
+    /* Welcome has the deeper navy base seen in the reference; the home
+       palette opens into brighter cobalt without resetting the wave phase. */
+    gradient(0,0,960,544,C(5,75+(int)(theme_mix*4),173,255),
+        C(3,10+(int)(theme_mix*33),61+(int)(theme_mix*65),255));
+    gradient(0,0,960,260,C(13,102,216,38),C(5,50,161,0));
+    ribbon(t,0,0,1.f);ribbon(t,1,0,.76f);
 }
 static const char *funcs[]={"Notifications","Friends","Messages","Profile","Trophies","Library","Settings","Power"};
 static const int function_icons[]={I_INFO,I_FRIENDS,I_MAIL,I_USER,I_TROPHY,I_LIBRARY,I_SETTINGS,I_POWER};
@@ -1057,6 +1143,7 @@ static void home_draw(void){
     for(int i=0;i<=count;i++){
         float size=tile_size[i],x=72+tile_x[i]-scroll;
         if(x+size<0||x>960)continue;
+        if(i==selected&&option_mix>.002f)continue;
         tile(i,x,content_y,size,i==selected&&zone!=FUNCTIONS);
     }
     vita2d_disable_clipping();ui_alpha=a;
@@ -1067,7 +1154,7 @@ static void home_draw(void){
         float scale=1.12f,avail=950-fmaxf(72,sx);
         if(avail<120){sx=72;sy=content_y+tile_size[selected]+57;avail=870;}
         while(scale>.63f&&vita2d_pgf_text_width(font,scale,name)>avail)scale-=.06f;
-        ui_alpha=a*smooth01(focus_age/.16f)*(1.f-function_mix);
+        ui_alpha=a*smooth01(focus_age/.16f)*(1.f-function_mix)*(1.f-option_mix);
         vita2d_set_clip_rectangle(0,64,960,544);vita2d_enable_clipping();
         text(sx,sy,scale,WHITE,name);vita2d_disable_clipping();
         if(zone==DETAILS&&selected<count){
@@ -1119,8 +1206,13 @@ static void list_draw(void){
 static void draw_options(void){
     if(option_mix<.002f)return;
     float a=ui_alpha;ui_alpha=option_mix;
-    box(0,0,960,544,C(0,8,30,125));
-    float x=960-286*smooth01(option_mix);
+    box(0,0,960,544,C(0,8,30,152));
+    float m=smooth01(option_mix);
+    if(home_zone(zone)&&selected<count){
+        float x0=72+tile_x[selected]-scroll,y0=content_y,sz=tile_size[selected];
+        ui_alpha=1.f;tile(selected,x0+(290-x0)*m,y0+(186-y0)*m,sz+(154-sz)*m,1);ui_alpha=option_mix;
+    }
+    float x=960-286*m;
     gradient(x,0,286,544,C(4,17,39,247),C(1,8,23,250));
     text(x+24,66,1.1f,WHITE,"Options");
     const char *rows[]={"Start",selected<count&&apps[selected].favorite?"Remove from favorites":"Add to favorites","Information","Close"};
@@ -1251,7 +1343,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.15 boot; reference motion, library grid and options drawer");flush_log();
+    log_event("VitaOrbis 00.16 boot; moving ribbons, layered background cache and cinematic dissolves");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -1294,23 +1386,25 @@ int main(void){
         if(!running)break;
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
         avatar_poll();social_poll();update_layout();prepare_art();
-        if(dynamic_theme)scene_time+=dt/3.f;
+        if(dynamic_theme)scene_time+=dt;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
-        draw_bg(bg_current,bg_fade);
-        if(bg_current){
-            gradient(0,0,960,544,C(3,15,48,(int)(145*bg_fade)),C(3,15,48,(int)(120*bg_fade)));
-            if(dynamic_theme)ribbon(scene_time,1,0,.36f*bg_fade);
+        float art_alpha=draw_art_layers();
+        if(art_alpha>.001f){
+            gradient(0,0,960,544,C(3,17,65,(int)(116*art_alpha)),C(2,9,40,(int)(150*art_alpha)));
+            ribbon(scene_time,0,0,.25f*art_alpha);
         }
-        /* Single-scene dissolution: fade out outgoing layer, then fade in
-           incoming layer against the continuously moving background.
-           No render-target allocation or per-frame artwork decoding. */
-        int actual=zone,draw_zone=zone;ui_alpha=1.f;ui_y=0;
-        if(page_age<.15f){draw_zone=page_from;ui_alpha=1.f-smooth01(page_age/.15f);ui_y=-12.f*(1-ui_alpha);}
-        else if(page_age<.43f){ui_alpha=smooth01((page_age-.15f)/.28f);ui_y=18.f*(1-ui_alpha);}
-        zone=draw_zone;
+        /* Overlapping short fades, no blank midpoint and no extra framebuffer.
+           Never change input/music state: only the temporary draw zone. */
+        int actual=zone;
         if(actual==WELCOME)welcome_age+=dt;
+        float m=smooth01(page_age/.36f);
+        if(m<1.f&&page_from!=actual){
+            zone=page_from;ui_alpha=1.f-m;ui_y=-16.f*m;
+            if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
+        }
+        zone=actual;ui_alpha=m;ui_y=20.f*(1.f-m);
         if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
-        zone=actual;ui_alpha=1.f;ui_y=0;
+        ui_alpha=1.f;ui_y=0;
         draw_options();
         if(launch_mix>0)box(0,0,960,544,C(0,0,0,(int)(255*smooth01(launch_mix))));
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}
@@ -1325,6 +1419,7 @@ int main(void){
             log_event("perf frames=%u fps_x10=%lu avg_frame_us=%lu max_frame_us=%lu avg_work_us=%lu max_work_us=%lu slow=%u art_loads=%u bg_loads=%u art_misses=%u art_hits=%u art_total_us=%lu art_max_us=%lu",frames,(unsigned long)(frames*10000000ULL/(now-window)),(unsigned long)(frame_total/frames),(unsigned long)frame_max,(unsigned long)(work_total/frames),(unsigned long)work_max,slow,art_loads,bg_loads,art_misses,art_hits,(unsigned long)art_us,(unsigned long)art_max_us);
             window=now;frames=slow=art_loads=bg_loads=art_misses=art_hits=0;frame_total=frame_max=work_total=work_max=art_us=art_max_us=0;
             log_event("art pipeline uploads=%u stale=%u worker_state=%d",uploads,stale_jobs,atomic_load(&loader_state));uploads=stale_jobs=0;
+            log_event("background cache hits=%u transitions=%u evictions=%u front=%d next=%d",bg_cache_hits,bg_transitions,bg_evictions,bg_front,bg_next);bg_cache_hits=bg_transitions=bg_evictions=0;
             flush_log();last_flush=now;
         }
         if(now-last_flush>=1000000){flush_log();last_flush=now;}
