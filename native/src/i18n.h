@@ -4,6 +4,20 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"What's New","Novidades","Novedades","Nouveautés","Novità","Neuigkeiten"},
+{"Local activity","Atividade local","Actividad local","Activité locale","Attività locale","Lokale Aktivitäten"},
+{"No recent activity","Sem atividade recente","Sin actividad reciente","Aucune activité récente","Nessuna attività recente","Keine aktuellen Aktivitäten"},
+{"Internet Browser","Navegador de internet","Navegador de Internet","Navigateur Internet","Browser Internet","Internetbrowser"},
+{"Media Player","Reprodutor de mídia","Reproductor multimedia","Lecteur multimédia","Lettore multimediale","Medienplayer"},
+{"Browse photos and videos","Ver fotos e vídeos","Ver fotos y vídeos","Voir photos et vidéos","Sfoglia foto e video","Fotos und Videos"},
+{"Open Vita Videos","Abrir Vídeos do Vita","Abrir Vídeos de Vita","Ouvrir Vidéos Vita","Apri Video Vita","Vita-Videos öffnen"},
+{"Open Vita Music","Abrir Músicas do Vita","Abrir Música de Vita","Ouvrir Musique Vita","Apri Musica Vita","Vita-Musik öffnen"},
+{"Vita adaptation - no PS4 camera","Adaptação Vita - sem câmera do PS4","Adaptación Vita - sin cámara PS4","Adaptation Vita - sans caméra PS4","Adattamento Vita - senza camera PS4","Vita-Adaption - ohne PS4-Kamera"},
+{"Controller playground","Teste de controle","Prueba de mando","Test de manette","Test controller","Controller-Test"},
+{"Press X to change the symbol","Pressione X para mudar o símbolo","Pulsa X para cambiar el símbolo","Appuyez sur X pour changer le symbole","Premi X per cambiare simbolo","X drücken, um das Symbol zu ändern"},
+{"X: Retry   Triangle: Alternate mode","X: Tentar novamente   Triângulo: Modo alternativo","X: Reintentar   Triángulo: Modo alternativo","X : Réessayer   Triangle : Autre mode","X: Riprova   Triangolo: Modalità alternativa","X: Erneut   Dreieck: Alternativer Modus"},
+{"Square: Open Vita Videos","Quadrado: Abrir Vídeos do Vita","Cuadrado: Abrir Vídeos de Vita","Carré : Ouvrir Vidéos Vita","Quadrato: Apri Video Vita","Quadrat: Vita-Videos öffnen"},
+
 {"Name: A-Z","Nome: A-Z","Nombre: A-Z","Nom : A-Z","Nome: A-Z","Name: A-Z"},
 {"Name: Z-A","Nome: Z-A","Nombre: Z-A","Nom : Z-A","Nome: Z-A","Name: Z-A"},
 {"Recently used","Usados recentemente","Usados recientemente","Utilisés récemment","Usati di recente","Zuletzt verwendet"},

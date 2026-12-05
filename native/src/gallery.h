@@ -75,7 +75,10 @@ static int movie_valid,movie_module_loaded;
 static vita2d_texture movie_tex;
 static SceUID movie_audio=-1;
 static atomic_int movie_stop,movie_audio_rc;
-static int movie_has_frame,movie_paused,movie_ended;
+extern int sceAvPlayerStreamCount(SceAvPlayerHandle);
+extern int sceAvPlayerEnableStream(SceAvPlayerHandle,uint32_t);
+static int movie_has_frame,movie_paused,movie_ended,movie_started_manual,movie_auto,movie_error;
+static uint64_t movie_next_probe;
 static uint32_t movie_w,movie_h;
 static uint64_t movie_started,movie_last,movie_duration;
 static void *movie_alloc(void *arg,uint32_t align,uint32_t size){(void)arg;if(align<sizeof(void*))align=sizeof(void*);return memalign(align,size);}
@@ -110,7 +113,7 @@ static void movie_close(void){
     atomic_store(&movie_stop,1);
     if(movie_audio>=0){sceKernelWaitThreadEnd(movie_audio,NULL,NULL);sceKernelDeleteThread(movie_audio);movie_audio=-1;}
     if(movie_valid){vita2d_wait_rendering_done();int stop=sceAvPlayerStop(movie);int close=sceAvPlayerClose(movie);log_event("gallery video close stop=%08X close=%08X audio_rc=%08X",(unsigned)stop,(unsigned)close,(unsigned)atomic_load(&movie_audio_rc));movie_valid=0;movie=0;}
-    movie_has_frame=movie_paused=movie_ended=0;
+    movie_has_frame=movie_paused=movie_ended=movie_started_manual=movie_error=0;
 }
 static int movie_start(int ix){
     movie_close();atomic_store(&music_active,0);atomic_store(&sfx_event,0);
@@ -121,7 +124,7 @@ static int movie_start(int ix){
     SceAvPlayerInitData p={0};
     p.memoryReplacement.allocate=movie_alloc;p.memoryReplacement.deallocate=movie_free;
     p.memoryReplacement.allocateTexture=movie_alloc_frame;p.memoryReplacement.deallocateTexture=movie_free_frame;
-    p.basePriority=125;p.numOutputVideoFrameBuffers=4;p.autoStart=SCE_TRUE;
+    p.basePriority=125;p.numOutputVideoFrameBuffers=4;p.autoStart=movie_auto?SCE_TRUE:SCE_FALSE;
     movie=sceAvPlayerInit(&p);
     /* Hardware log shows changing 0x815xxxxx values: signed int is an
        opaque pointer-like handle. Verify mapped memory for negative handles,
@@ -129,16 +132,17 @@ static int movie_start(int ix){
     uint32_t raw=(uint32_t)movie;
     SceUID block=raw>=0x81000000u&&raw<0xa0000000u&&!(raw&3)?sceKernelFindMemBlockByAddr((void*)(uintptr_t)raw,0):-1;
     movie_valid=movie>0||(block>=0&&raw>=0x81000000u);
-    log_event("gallery AV init handle=%08X mapped=%08X valid=%d",raw,(unsigned)block,movie_valid);
+    log_event("gallery AV init handle=%08X mapped=%08X valid=%d auto=%d",raw,(unsigned)block,movie_valid,movie_auto);flush_log();
     if(!movie_valid){movie=0;music_update();return 0;}
     log_event("gallery AV opening media bytes=%llu",(unsigned long long)media[ix].bytes);
     rc=sceAvPlayerAddSource(movie,media[ix].path);log_event("gallery AV add source rc=%08X",(unsigned)rc);if(rc<0){log_event("gallery AV source rc=%08X",(unsigned)rc);movie_close();music_update();return 0;}
     sceAvPlayerSetLooping(movie,SCE_FALSE);memset(&movie_tex,0,sizeof movie_tex);
-    movie_started=movie_last=ticks();movie_duration=0;atomic_store(&movie_stop,0);atomic_store(&movie_audio_rc,0);
-    movie_audio=start_worker("orbisVideoAudio",movie_audio_worker);return 1;
+    movie_started=movie_last=ticks();movie_next_probe=0;movie_duration=0;atomic_store(&movie_stop,0);atomic_store(&movie_audio_rc,0);
+    if(movie_auto){movie_started_manual=1;movie_audio=start_worker("orbisVideoAudio",movie_audio_worker);}return 1;
 }
 static void movie_poll(void){
     if(!movie_valid||movie_ended)return;
+    if(!movie_started_manual){uint64_t now=ticks();if(now>=movie_next_probe){movie_next_probe=now+250000;int n=sceAvPlayerStreamCount(movie);if(n>0&&n<=32){int video=0,audio=0;for(int i=0;i<n;i++){SceAvPlayerStreamInfo info={0};int rc=sceAvPlayerGetStreamInfo(movie,i,&info);if(rc<0)continue;if((info.type==SCE_AVPLAYER_VIDEO&&!video)||(info.type==SCE_AVPLAYER_AUDIO&&!audio)){rc=sceAvPlayerEnableStream(movie,i);log_event("gallery stream %d type=%u enable=%08X",i,info.type,(unsigned)rc);if(rc>=0){if(info.type==SCE_AVPLAYER_VIDEO){video=1;movie_duration=info.duration;}else audio=1;}}}if(video){int rc=sceAvPlayerStart(movie);log_event("gallery manual start rc=%08X streams=%d",(unsigned)rc,n);flush_log();if(rc>=0){movie_started_manual=1;movie_started=now;movie_audio=start_worker("orbisVideoAudio",movie_audio_worker);}}}}if(!movie_started_manual){if(now-movie_started>8000000){log_event("gallery manual startup timeout");flush_log();movie_ended=movie_error=1;}return;}}
     SceAvPlayerFrameInfo f={0};
     if(!movie_paused&&sceAvPlayerGetVideoData(movie,&f)&&f.pData&&f.details.video.width>0&&f.details.video.height>0&&f.details.video.width<=1920&&f.details.video.height<=1088){
         movie_w=f.details.video.width;movie_h=f.details.video.height;
@@ -148,7 +152,7 @@ static void movie_poll(void){
         }
     }
     if(!movie_duration)for(int i=0;i<8;i++){SceAvPlayerStreamInfo info={0};if(sceAvPlayerGetStreamInfo(movie,i,&info)<0)break;if(info.type==SCE_AVPLAYER_VIDEO){movie_duration=info.duration;break;}}
-    if(!movie_paused&&((!movie_has_frame&&ticks()-movie_started>8000000)||(movie_has_frame&&!sceAvPlayerIsActive(movie)&&ticks()-movie_last>500000))){movie_ended=1;atomic_store(&movie_stop,1);movie_has_frame=0;}
+    if(!movie_paused&&((!movie_has_frame&&ticks()-movie_started>8000000)||(movie_has_frame&&!sceAvPlayerIsActive(movie)&&ticks()-movie_last>500000))){movie_error=!movie_has_frame;movie_ended=1;atomic_store(&movie_stop,1);movie_has_frame=0;log_event("gallery playback end error=%d",movie_error);flush_log();}
 }
 static void gallery_poll(void){
     int st=atomic_load(&media_state);
@@ -170,13 +174,14 @@ static void gallery_poll(void){
 static void gallery_open(int ix){
     media_open=ix;media_overlay=3.f;
     if(media[ix].type==1){if(media_photo){vita2d_free_texture(media_photo);media_photo=NULL;}media_completed=-1;media_wanted=ix;if(atomic_load(&media_state)==0)media_queue(ix,1);move_zone(PHOTO_VIEW);}
-    else if(movie_start(ix))move_zone(VIDEO_VIEW);
-    else snprintf(status,sizeof status,"Video could not be opened");
+    else {movie_auto=0;int ok=movie_start(ix);move_zone(VIDEO_VIEW);if(!ok){movie_ended=movie_error=1;media_overlay=3;}}
 }
 static void gallery_input(unsigned p){
     if(zone==VIDEO_VIEW){
         if(p&SCE_CTRL_CIRCLE){movie_close();move_zone(GALLERY);return;}
-        if(movie_ended){if(p&SCE_CTRL_CROSS){movie_close();if(!movie_start(media_open))move_zone(GALLERY);}return;}
+        if(p&SCE_CTRL_SQUARE){movie_close();if(!system_launch("NPXS10010")){movie_ended=movie_error=1;}return;}
+        if(movie_ended){if(p&(SCE_CTRL_CROSS|SCE_CTRL_TRIANGLE)){movie_auto=(p&SCE_CTRL_TRIANGLE)?!movie_auto:movie_auto;movie_close();if(!movie_start(media_open))movie_ended=movie_error=1;}return;}
+        if(!movie_started_manual)return;
         if(p&SCE_CTRL_CROSS){int rc=movie_paused?sceAvPlayerResume(movie):sceAvPlayerPause(movie);if(rc>=0)movie_paused=!movie_paused;}
         if(p&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT|SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){
             uint64_t cur=sceAvPlayerCurrentTime(movie),jump=(p&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))?30000:10000;
@@ -191,7 +196,8 @@ static void gallery_input(unsigned p){
             int dir=p&(SCE_CTRL_LEFT|SCE_CTRL_LTRIGGER)?-1:1;for(int i=media_pos+dir;i>=0&&i<media_count;i+=dir)if(media[media_items[i]].type==1){media_pos=i;gallery_open(media_items[i]);break;}
         }media_overlay=3;return;
     }
-    if(p&SCE_CTRL_CIRCLE){if(!media_albums){media_albums=1;media_focus=0;return;}move_zone(HOME);return;}
+    if(p&SCE_CTRL_CIRCLE){if(!media_albums){media_albums=1;media_focus=0;return;}move_zone(media_mode?SYSTEM_PAGE:HOME);return;}
+    if(p&SCE_CTRL_SQUARE){system_launch("NPXS10010");return;}
     if(atomic_load(&media_state)==1)return;
     if(media_albums){
         if(p&SCE_CTRL_LEFT&&media_album>0)media_album--;if(p&SCE_CTRL_RIGHT&&media_album<3)media_album++;
@@ -217,21 +223,21 @@ static void gallery_draw(void){
         box(0,0,960,544,C(0,0,0,255));
         if(zone==PHOTO_VIEW){if(media_photo)fit_art(media_photo,0,0,960,544,0);else centered(480,270,.9f,WHITE,atomic_load(&media_state)!=0?"Please wait...":"Image not supported");}
         else if(movie_has_frame){float k=fminf(960.f/movie_w,544.f/movie_h);vita2d_draw_texture_scale(&movie_tex,(960-movie_w*k)/2,(544-movie_h*k)/2,k,k);}
-        else centered(480,270,.9f,WHITE,movie_ended?"Playback ended or unsupported video":"Please wait...");
+        else {centered(480,236,.9f,WHITE,movie_ended?"Playback ended or unsupported video":"Please wait...");if(movie_ended){centered(480,274,.78f,LIGHT,"X: Retry   Triangle: Alternate mode");centered(480,305,.78f,LIGHT,"Square: Open Vita Videos");}}
         if(media_overlay>0||movie_paused||movie_ended){
             gradient(0,0,960,64,C(0,0,0,180),C(0,0,0,0));if(media_open>=0)media_label(40,35,880,media_name(media_open));
             gradient(0,450,960,94,C(0,0,0,0),C(0,0,0,220));
-            if(zone==VIDEO_VIEW&&movie_valid){uint64_t cur=sceAvPlayerCurrentTime(movie);float progress=movie_duration?fminf(1.f,(float)cur/movie_duration):0;box(64,492,832,3,C(255,255,255,90));box(64,492,832*progress,3,WHITE);char timebuf[64];snprintf(timebuf,sizeof timebuf,"%02u:%02u",(unsigned)(cur/60000),(unsigned)(cur/1000%60));text(64,480,.72,WHITE,timebuf);centered(480,529,.80,WHITE,movie_paused?"Play":"Pause");}
+            if(zone==VIDEO_VIEW&&movie_valid&&movie_started_manual){uint64_t cur=sceAvPlayerCurrentTime(movie);float progress=movie_duration?fminf(1.f,(float)cur/movie_duration):0;box(64,492,832,3,C(255,255,255,90));box(64,492,832*progress,3,WHITE);char timebuf[64];snprintf(timebuf,sizeof timebuf,"%02u:%02u",(unsigned)(cur/60000),(unsigned)(cur/1000%60));text(64,480,.72,WHITE,timebuf);centered(480,529,.80,WHITE,movie_paused?"Play":"Pause");}
             else centered(480,529,.75,WHITE,"Photos");
         }return;
     }
-    page_title(media_albums?"Capture Gallery":albums[media_album]);page_footer();
+    page_title(media_albums?(media_mode?"Media Player":"Capture Gallery"):albums[media_album]);page_footer();
     if(media_thread<0){text(75,130,.85,WHITE,"Media unavailable");return;}
     if(atomic_load(&media_state)==1){centered(480,265,.85,WHITE,"Please wait...");return;}
     if(media_albums){
         for(int i=0;i<4;i++){float x=144+(i%2)*340,y=100+(i/2)*122;int n=0;for(int j=0;j<media_n;j++)if(!i||media[j].album==i)n++;
             box(x,y,330,112,C(25,93,184,140));ui_icon(14,x+12,y+13,86);text(x+112,y+44,.95,WHITE,albums[i]);char b[32];snprintf(b,sizeof b,"%d",n);text(x+112,y+75,.8,LIGHT,b);if(i==media_album)outline(x,y,330,112);
-        }if(media_limit_hit)text(144,400,.74,LIGHT,"Media scan limit reached");return;
+        }text(144,390,.72,LIGHT,"Square: Open Vita Videos");if(media_limit_hit)text(144,420,.74,LIGHT,"Media scan limit reached");return;
     }
     const char *filters[]={"All","Photos","Video Clips"};
     for(int i=0;i<3;i++){float y=115+i*43;box(44,y,190,39,C(17,73,156,i==media_filter?135:40));text(59,y+26,.83,WHITE,filters[i]);if(!media_focus&&i==media_filter)outline(44,y,190,39);}
