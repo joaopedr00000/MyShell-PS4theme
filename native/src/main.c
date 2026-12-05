@@ -980,13 +980,100 @@ static void ribbon(float t,int layer,int edge,float strength){
         vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,2*N);
     }
 }
+/* Intro reference: uploaded 111-second PS4 welcome animation. Approximate
+   the measured blue gradient and sweeping curved translucent ribbon with
+   native colored triangle strips, no frame textures or video decoder. */
+static void intro_gradient(float strength){
+    static const unsigned char rgb[7][3][3]={
+        {{9,97,168},{11,94,160},{8,87,146}},
+        {{7,84,174},{8,78,164},{6,66,152}},
+        {{7,69,180},{6,63,168},{5,53,151}},
+        {{6,53,169},{4,47,159},{5,40,144}},
+        {{3,35,136},{3,31,128},{2,26,116}},
+        {{2,21,90},{3,18,85},{0,14,77}},
+        {{0,7,51},{0,5,47},{2,1,41}}
+    };
+    int a=(int)(255*strength);
+    for(int row=0;row<6;row++){
+        vita2d_color_vertex *v=vita2d_pool_memalign(6*sizeof(*v),sizeof(float));if(!v)return;
+        for(int col=0;col<3;col++){
+            for(int k=0;k<2;k++){
+                int j=row+k;
+                v[2*col+k]=(vita2d_color_vertex){col*480.f,j*(544.f/6),.5f,C(rgb[j][col][0],rgb[j][col][1],rgb[j][col][2],a)};
+            }
+        }
+        vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,6);
+    }
+}
+typedef struct {float sec,x,y,angle,bend,width,glow;} IntroPose;
+/* Hand-fit the main sweep to sampled moments in the reference: left
+   ascending arc, upper sweep, lower-right arc, fade, and diagonal return.
+   Closed cycle. Angles interpolate without wrap or abrupt reset. */
+static const IntroPose intro_poses[]={
+    {0,370,455,-1.13f,275,66,.57f},
+    {7,555,540,-.98f,240,55,.20f},
+    {14,405,405,-1.04f,285,95,.70f},
+    {21,660,560,-1.05f,260,70,.13f},
+    {28,700,65,-.04f,175,48,.43f},
+    {35,500,340,-.80f,205,84,.75f},
+    {42,470,535,-.68f,215,70,.20f},
+    {49,790,410,-.36f,195,88,.85f},
+    {56,180,525,-.68f,190,62,.49f},
+    {63,650,590,-.65f,180,56,.11f},
+    {70,540,410,-.84f,245,82,.45f},
+    {77,845,305,-.42f,220,86,.64f},
+    {84,720,500,-.62f,230,90,.82f},
+    {91,400,395,-1.18f,190,75,.55f},
+    {98,310,510,-1.22f,260,58,.38f},
+    {105,490,570,-1.03f,235,54,.17f},
+    {112,370,455,-1.13f,275,66,.57f}
+};
+static void intro_wave(float t,float strength){
+    enum { N=49,BANDS=7 };
+    if(strength<.006f)return;
+    float tt=fmodf(t,112.f);
+    const IntroPose *a=intro_poses,*b=a+1;
+    for(unsigned i=1;i<sizeof(intro_poses)/sizeof(intro_poses[0]);i++){
+        b=&intro_poses[i];a=b-1;if(tt<=b->sec)break;
+    }
+    float f=(tt-a->sec)/(b->sec-a->sec);f=f*f*(3.f-2.f*f);
+    float cx=a->x+(b->x-a->x)*f,cy=a->y+(b->y-a->y)*f;
+    float angle=a->angle+(b->angle-a->angle)*f;
+    float bend=a->bend+(b->bend-a->bend)*f,width=a->width+(b->width-a->width)*f;
+    float glow=(a->glow+(b->glow-a->glow)*f)*strength;
+    float cs=cosf(angle),sn=sinf(angle);
+    const float offsets[]={-1.05f,-.69f,-.40f,-.27f,-.18f,.05f,.58f,1.25f};
+    const float alpha[]={0,.07f,.31f,.85f,.69f,.26f,.10f,0};
+    const unsigned char col[BANDS+1][3]={{1,20,92},{8,56,143},{11,92,187},{43,143,207},{21,117,197},{11,68,166},{7,36,132},{1,16,75}};
+    float px[N][BANDS+1],py[N][BANDS+1],taper[N];
+    for(int i=0;i<N;i++){
+        float u=2.f*i/(N-1)-1.f;
+        float xx=u*990.f,yy=bend*u*u+28.f*u*u*u;
+        float local=width*(.48f+.52f*(1.f-u*u))*(.88f+.12f*cosf(u*2.8f+tt*.15f));
+        taper[i]=1.f-u*u;taper[i]*=taper[i];
+        for(int j=0;j<=BANDS;j++){
+            float z=yy+offsets[j]*local;
+            px[i][j]=cx+xx*cs-z*sn;py[i][j]=cy+xx*sn+z*cs;
+        }
+    }
+    for(int j=0;j<BANDS;j++){
+        vita2d_color_vertex *v=vita2d_pool_memalign(2*N*sizeof(*v),sizeof(float));if(!v)return;
+        for(int i=0;i<N;i++){
+            float g=glow*taper[i];
+            v[2*i]=(vita2d_color_vertex){px[i][j],py[i][j],.5f,C(col[j][0],col[j][1],col[j][2],(int)(140*alpha[j]*g))};
+            v[2*i+1]=(vita2d_color_vertex){px[i][j+1],py[i][j+1],.5f,C(col[j+1][0],col[j+1][1],col[j+1][2],(int)(140*alpha[j+1]*g))};
+        }
+        vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,2*N);
+    }
+}
 static void backdrop(float t){
-    /* Welcome has the deeper navy base seen in the reference; the home
-       palette opens into brighter cobalt without resetting the wave phase. */
     gradient(0,0,960,544,C(5,75+(int)(theme_mix*4),173,255),
         C(3,10+(int)(theme_mix*33),61+(int)(theme_mix*65),255));
     gradient(0,0,960,260,C(13,102,216,38),C(5,50,161,0));
-    ribbon(t,0,0,1.f);ribbon(t,1,0,.76f);
+    float intro=1.f-theme_mix;
+    if(intro>.006f){intro_gradient(intro);intro_wave(t,intro);}
+    /* Keep home/menu ribbons unchanged after transition. */
+    if(theme_mix>.006f){ribbon(t,0,0,theme_mix);ribbon(t,1,0,.76f*theme_mix);}
 }
 static const char *funcs[]={"PlayStation Plus","Notifications","Friends","Communities","Events","Messages","Party","Profile","Trophies","Settings","Power"};
 static const int function_textures[]={0,1,2,9,10,3,11,-1,4,5,6};
@@ -1646,8 +1733,8 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.30 boot; offline UI test revision");flush_log();
-    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.30\n",v);fclose(v);}}
+    log_event("VitaOrbis 00.31 boot; reference-inspired native intro background");flush_log();
+    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.31\n",v);fclose(v);}}
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
