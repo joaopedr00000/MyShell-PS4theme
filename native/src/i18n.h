@@ -4,6 +4,22 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"To the Left End","Ao início da fila","Al extremo izquierdo","Tout à gauche","All’estrema sinistra","Zum linken Ende"},
+{"To the Right End","Ao fim da fila","Al extremo derecho","Tout à droite","All’estrema destra","Zum rechten Ende"},
+{"Sound and Screen","Som e tela","Sonido y pantalla","Son et écran","Audio e schermo","Sound und Bildschirm"},
+{"Themes","Temas","Temas","Thèmes","Temi","Designs"},
+{"Network","Rede","Red","Réseau","Rete","Netzwerk"},
+{"System","Sistema","Sistema","Système","Sistema","System"},
+{"On","Ligado","Sí","Activé","Sì","Ein"},
+{"Off","Desligado","No","Désactivé","No","Aus"},
+{"System music","Música do sistema","Música del sistema","Musique système","Musica di sistema","Systemmusik"},
+{"Sound effects","Efeitos sonoros","Efectos sonoros","Effets sonores","Effetti sonori","Soundeffekte"},
+{"Moving background","Fundo animado","Fondo animado","Fond animé","Sfondo animato","Animierter Hintergrund"},
+{"Game backgrounds","Fundos dos jogos","Fondos de juegos","Fonds des jeux","Sfondi giochi","Spielhintergründe"},
+{"Online game info","Informações online","Información online","Infos en ligne","Info online","Online-Spielinfos"},
+{"Local launcher profile","Perfil local do launcher","Perfil local","Profil local","Profilo locale","Lokales Profil"},
+{"All Friends","Todos os amigos","Todos los amigos","Tous les amis","Tutti gli amici","Alle Freunde"},
+
 {"All","Todos","Todos","Tous","Tutti","Alle"},
 {"Games","Jogos","Juegos","Jeux","Giochi","Spiele"},
 {"Applications","Aplicativos","Aplicaciones","Applications","Applicazioni","Anwendungen"},

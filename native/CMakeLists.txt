@@ -7,7 +7,7 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 set(CMAKE_C_STANDARD 11)
 set(VITA_APP_NAME "VitaOrbis")
 set(VITA_TITLEID "ORBS00001")
-set(VITA_VERSION "00.17")
+set(VITA_VERSION "00.18")
 add_executable(orbis src/main.c)
 target_compile_options(orbis PRIVATE -O2 -Wall -Wextra)
 target_link_libraries(orbis vita2d freetype png jpeg z m
@@ -27,4 +27,5 @@ else()
 endif()
 vita_create_self(eboot.bin orbis UNSAFE)
 vita_create_vpk(VitaOrbis.vpk ${VITA_TITLEID} eboot.bin
-  VERSION ${VITA_VERSION} NAME ${VITA_APP_NAME})
+  VERSION ${VITA_VERSION} NAME ${VITA_APP_NAME}
+  FILE ${CMAKE_CURRENT_SOURCE_DIR}/assets/catalog.json metadata/catalog.json)
