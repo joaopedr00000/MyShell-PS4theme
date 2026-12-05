@@ -9,12 +9,6 @@ set(VITA_APP_NAME "VitaOrbis")
 set(VITA_TITLEID "ORBS00001")
 set(VITA_VERSION "00.30")
 add_executable(orbis src/main.c)
-option(ORBIS_EGG_TEST "Enable repeatable private diagnostic controls" ON)
-if(ORBIS_EGG_TEST)
-  target_compile_definitions(orbis PRIVATE ORBIS_EGG_TEST=1)
-else()
-  target_compile_definitions(orbis PRIVATE ORBIS_EGG_TEST=0)
-endif()
 target_compile_options(orbis PRIVATE -O2 -Wall -Wextra)
 target_link_libraries(orbis vita2d freetype png jpeg z m
   SceDisplay_stub SceGxm_stub SceSysmodule_stub SceCtrl_stub

@@ -67,6 +67,7 @@ static void browser_input(unsigned p){
     if(p&SCE_CTRL_DOWN)browser_focus=browser_focus==0?1:6;
     if(p&SCE_CTRL_LEFT&&browser_focus>0)browser_focus--;
     if(p&SCE_CTRL_RIGHT&&browser_focus<6)browser_focus++;
+    if((p&SCE_CTRL_CROSS)&&browser_focus==0){browser_notice=1;egg_try(1,0);return;}
     if(p&(SCE_CTRL_CROSS|SCE_CTRL_TRIANGLE|SCE_CTRL_SQUARE|SCE_CTRL_SELECT|SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){
         browser_notice=1;
         log_event("offline browser navigation blocked");flush_log();
