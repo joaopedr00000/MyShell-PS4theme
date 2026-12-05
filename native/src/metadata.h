@@ -5,6 +5,10 @@ static atomic_int meta_state,meta_stop;
 static SceUID meta_thread=-1;
 static uint64_t meta_retry;
 static int meta_line_count;
+static unsigned meta_generation;
+static unsigned wrap_generation=~0u;
+static float wrap_width;
+static char wrapped_lines[96][256];
 static const char *skip_ws(const char *p,const char *end){while(p<end&&isspace((unsigned char)*p))p++;return p;}
 static const char *skip_str(const char *p,const char *end){
     if(p>=end||*p!='"')return p;
@@ -51,6 +55,7 @@ static void classify_catalog(void){
     static unsigned short ids[MAX_APPS],names[MAX_APPS],both[MAX_APPS];
     static unsigned char idkind[MAX_APPS],namekind[MAX_APPS],bothkind[MAX_APPS];
     memset(ids,0,sizeof ids);memset(names,0,sizeof names);memset(both,0,sizeof both);
+    static char local_names[MAX_APPS][256];for(int i=0;i<count;i++)normalized(apps[i].name,local_names[i],sizeof local_names[i]);
     const char *e=data+n,*p=skip_ws(data,e);
     if(p<e&&*p=='[')for(p++;p<e;){
         p=skip_ws(p,e);if(p>=e||*p==']')break;if(*p==','){p++;continue;}
@@ -61,7 +66,7 @@ static void classify_catalog(void){
             if(apps[i].override)continue;
             int a=id[0]&&!strcasecmp(id,apps[i].id),b=0;
             if(!a&&!apps[i].homebrew)continue;
-            char local[256];normalized(apps[i].name,local,sizeof local);b=norm[0]&&!strcmp(norm,local);
+            b=norm[0]&&!strcmp(norm,local_names[i]);
             if(a){ids[i]++;idkind[i]=k;}if(b){names[i]++;namekind[i]=k;}if(a&&b){both[i]++;bothkind[i]=k;}
         }
         p=q;
@@ -131,6 +136,23 @@ static int action_lookup(Meta *m,int lang,int suffix){
         }
     }}free(b);return ok;
 }
+/* English canonical article already passed the game/software match.
+ * Follow its explicit interlanguage link, not fuzzy translated title guesses. */
+static int wiki_linked(Meta *m,int suffix){
+    if(m->lang==0||m->source!=10)return 0;
+    char query[180],encoded[544],url[960];
+    snprintf(query,sizeof query,"%s%s",m->name,suffix?" (video game)":"");url_encode(query,encoded,sizeof encoded);
+    snprintf(url,sizeof url,"https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&prop=langlinks&lllang=%s&lllimit=1&redirects=1&titles=%s",lang_codes[m->lang],encoded);
+    int rc=fetch_resource(url,DATA "/metadata/wiki.tmp",&meta_stop,96*1024,0);if(rc)return 0;
+    size_t n=0;char *b=read_bounded(DATA "/metadata/wiki.tmp",96*1024,&n);sceIoRemove(DATA "/metadata/wiki.tmp");if(!b)return 0;
+    const char *qe,*pe,*le,*q=member(b,b+n,"query",&qe),*p=q?member(q,qe,"pages",&pe):NULL;char title[256]="";
+    if(p&&*p=='['){p=skip_ws(p+1,pe);const char *end=skip_val(p,pe),*ll=member(p,end,"langlinks",&le);
+        if(ll&&*ll=='['){ll=skip_ws(ll+1,le);const char *end2=skip_val(ll,le);field(ll,end2,"title",title,sizeof title);}}
+    free(b);if(!title[0]||strlen(title)>=sizeof m->name||atomic_load(&meta_stop))return 0;
+    Meta translated=*m;translated.source=0;translated.desc[0]=0;snprintf(translated.name,sizeof translated.name,"%s",title);
+    if(!action_lookup(&translated,m->lang,0))return 0;
+    m->source=translated.source;snprintf(m->desc,sizeof m->desc,"%s",translated.desc);return 1;
+}
 static int steam_lookup(Meta *m){
     char encoded[512],url[900];url_encode(m->name,encoded,sizeof encoded);
     const char *languages[]={"english","brazilian","spanish","french","italian","german"};
@@ -192,10 +214,11 @@ static int meta_worker(SceSize n,void *arg){
             if(!m->source&&!atomic_load(&meta_stop)&&m->lang==0)catalog_lookup(m);
             if(!m->source&&!atomic_load(&meta_stop))action_lookup(m,m->lang,0);
             if(!m->source&&!atomic_load(&meta_stop)&&!m->homebrew)steam_lookup(m);
+            if(!m->source&&!atomic_load(&meta_stop)&&m->lang!=0&&action_lookup(m,0,0))wiki_linked(m,0);
+            if(!m->source&&!atomic_load(&meta_stop)&&action_lookup(m,0,1))wiki_linked(m,1);
             if(!m->source&&!atomic_load(&meta_stop))catalog_lookup(m);
-            if(!m->source&&!atomic_load(&meta_stop)&&m->lang!=0)action_lookup(m,0,0);
-            if(!m->source&&!atomic_load(&meta_stop))action_lookup(m,0,1);
             if(!m->source&&!atomic_load(&meta_stop))wiki_lookup(m,0,0);
+            if(!m->source&&!atomic_load(&meta_stop)&&!m->homebrew&&m->lang!=0)sony_lookup(m,0);
             if(m->source&&m->desc[0]){FILE *f=fopen(path,"w");if(f){fprintf(f,"%d\n%s",m->source,m->desc);fclose(f);}}
         }
         atomic_store(&meta_state,2);
@@ -203,7 +226,7 @@ static int meta_worker(SceSize n,void *arg){
 }
 static void meta_start(void){sceIoMkdir(DATA "/metadata",0777);meta_thread=start_worker("orbisMetadata",meta_worker);}
 static void meta_poll(void){
-    if(atomic_load(&meta_state)==2){meta_view=meta_job;log_event("metadata id=%s lang=%d source=%d rc=%08X http_stage=%d http_rc=%08X",meta_view.id,meta_view.lang,meta_view.source,(unsigned)meta_view.rc,atomic_load(&meta_net_stage),(unsigned)atomic_load(&meta_net_rc));atomic_store(&meta_state,0);meta_retry=ticks()+30000000;}
+    if(atomic_load(&meta_state)==2){meta_view=meta_job;meta_generation++;log_event("metadata id=%s lang=%d source=%d rc=%08X http_stage=%d http_rc=%08X",meta_view.id,meta_view.lang,meta_view.source,(unsigned)meta_view.rc,atomic_load(&meta_net_stage),(unsigned)atomic_load(&meta_net_rc));atomic_store(&meta_state,0);meta_retry=ticks()+30000000;}
     int ix=zone==INFO_PAGE?option_app:zone==DETAILS?selected:-1;
     if(ix<0||ix>=count||meta_thread<0||atomic_load(&meta_state)!=0||focus_age<.45f)return;
     if(!strcmp(meta_view.id,apps[ix].id)&&meta_view.lang==language&&meta_view.allow_online==online_info&&(meta_view.source||ticks()<meta_retry))return;
@@ -213,18 +236,22 @@ static void meta_shutdown(void){atomic_store(&meta_stop,1);if(meta_thread>=0){sc
 static void meta_draw(int ix,float x,float y,float width,int maxlines,int offset){
     if(meta_thread<0||strcmp(meta_view.id,apps[ix].id)||meta_view.lang!=language||atomic_load(&meta_state)==1){
         text(x,y,.75,LIGHT,meta_thread<0?"No online description available.":"Searching for game information...");
-        text(x,y+22,.65,WHITE,apps[ix].id);meta_line_count=0;return;
+        text(x,y+22,.65,WHITE,apps[ix].id);wrap_generation=~0u;meta_line_count=0;return;
     }
     if(!meta_view.source||!meta_view.desc[0]){text(x,y,.75,LIGHT,online_info?"No online description available.":"Online info disabled.");text(x,y+22,.65,LIGHT,apps[ix].id);meta_line_count=0;return;}
+    if(wrap_generation!=meta_generation||fabsf(wrap_width-width)>.5f){
     const char *p=meta_view.desc;int line=0;
     while(*p&&line<96){
         char b[256];size_t n=0,last=0;
         while(p[n]&&n+4<sizeof b){size_t step=1;unsigned char c=p[n];if(c>=0xc0&&c<0xe0)step=2;else if(c>=0xe0&&c<0xf0)step=3;else if(c>=0xf0)step=4;if(strlen(p+n)<step)break;memcpy(b+n,p+n,step);n+=step;b[n]=0;if(vita2d_pgf_text_width(font,.73f,b)>width){n-=step;break;}if(p[n-1]==' ')last=n;}
         if(p[n]&&last)n=last;if(!n)break;b[n]=0;
-        if(line>=offset&&line<offset+maxlines)text(x,y+(line-offset)*19,.73,WHITE,b);
+        snprintf(wrapped_lines[line],sizeof wrapped_lines[line],"%s",b);
         line++;p+=n;while(*p==' ')p++;
     }
-    meta_line_count=line;
+    meta_line_count=line;wrap_generation=meta_generation;wrap_width=width;
+    }
+    int line=meta_line_count;
+    for(int i=offset;i<line&&i<offset+maxlines;i++)text(x,y+(i-offset)*19,.73,WHITE,wrapped_lines[i]);
     char source[160];if(meta_view.source<10)snprintf(source,sizeof source,"VitaHomebrewDB · %s · original language",meta_view.source==1?"Title ID":"Name");
     else if(meta_view.source==30)snprintf(source,sizeof source,"Steam (PC edition; name match) · %s",lang_codes[meta_view.lang]);
     else if(meta_view.source>=40)snprintf(source,sizeof source,"PlayStation Store · %s",lang_codes[meta_view.source-40]);

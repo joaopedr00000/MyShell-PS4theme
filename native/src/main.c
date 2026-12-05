@@ -309,7 +309,7 @@ static void home_rebuild(void){
     }
     if(home_limit&&home_count>15)home_count=15;
     home_pos=0;for(int i=0;i<home_count;i++)if(home_items[i]==keep){home_pos=i;break;}
-    if(keep==count)home_pos=home_count;
+    if(keep==count&&count>0)home_pos=home_count;
     selected=home_pos<home_count?home_items[home_pos]:count;
     scroll=0;memset(tile_scale,0,sizeof tile_scale);memset(tile_x,0,sizeof tile_x);memset(tile_size,0,sizeof tile_size);
     log_event("home list count=%d limit=%d",home_count,home_limit);
@@ -388,7 +388,7 @@ static void scan_database(void){
 static void scan_database(void){log_event("app.db optional sqlite library unavailable; filesystem fallback");}
 #endif
 static void scan(void){
-    count=0;selected=0;lib_top=0;scroll=0;recent_counter=0;
+    count=0;selected=-1;lib_top=0;scroll=0;recent_counter=0;
     scan_database();
     scan_root("ux0:app",1);scan_root("ur0:appmeta",0);scan_root("ux0:appmeta",0);
     /* Raw vs0 includes internal shell modules without LiveArea icons. */
@@ -1258,7 +1258,7 @@ static void home_draw(void){
         text(sx,sy,scale,WHITE,name);vita2d_disable_clipping();
         if(zone==DETAILS&&selected<count){
             float dy=content_y+tile_size[home_pos]+65;
-            gradient(72,dy,816,198,C(5,26,75,150),C(5,26,75,80));
+            gradient(72,dy,816,184,C(5,26,75,150),C(5,26,75,80));
             text(91,dy+32,.96,WHITE,"Information");
             meta_draw(selected,91,dy+54,770,5,0);
         }
@@ -1273,7 +1273,7 @@ static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,9
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 static void setting_line(float x,float y,float width,const char *label,const char *value,int icon){
     if(icon>=0)ui_icon(icon,x+7,y+6,22);
-    text(x+(icon>=0?39:13),y+23,.86f,WHITE,label);
+    float label_scale=.86f;float available=width-(icon>=0?39:13)-18-(value?vita2d_pgf_text_width(font,.75f,tr(value))+22:0);while(label_scale>.55f&&vita2d_pgf_text_width(font,label_scale,tr(label))>available)label_scale-=.03f;text(x+(icon>=0?39:13),y+23,label_scale,WHITE,label);
     if(value){float tw=vita2d_pgf_text_width(font,.75f,tr(value));text(x+width-tw-16,y+23,.75f,LIGHT,value);}
     box(x,y+40,width,1,C(140,193,248,52));
 }
