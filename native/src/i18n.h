@@ -4,6 +4,16 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Offline catalog","Catálogo offline","Catálogo sin conexión","Catalogue hors ligne","Catalogo offline","Offline-Katalog"},
+{"Installed content","Conteúdo instalado","Contenido instalado","Contenu installé","Contenuto installato","Installierte Inhalte"},
+{"Installed","Instalado","Instalado","Installé","Installato","Installiert"},
+{"Video diagnostics","Diagnóstico de vídeo","Diagnóstico de vídeo","Diagnostic vidéo","Diagnostica video","Videodiagnose"},
+{"Browse photos","Ver fotos","Ver fotos","Voir photos","Sfoglia foto","Fotos ansehen"},
+{"Offline browser","Navegador offline","Navegador sin conexión","Navigateur hors ligne","Browser offline","Offline-Browser"},
+{"Front camera","Câmera frontal","Cámara frontal","Caméra avant","Fotocamera frontale","Frontkamera"},
+{"Rear camera","Câmera traseira","Cámara trasera","Caméra arrière","Fotocamera posteriore","Rückkamera"},
+{"Local profile - offline","Perfil local - offline","Perfil local - sin conexión","Profil local - hors ligne","Profilo locale - offline","Lokales Profil - offline"},
+
 {"What's New","Novidades","Novedades","Nouveautés","Novità","Neuigkeiten"},
 {"Local activity","Atividade local","Actividad local","Activité locale","Attività locale","Lokale Aktivitäten"},
 {"No recent activity","Sem atividade recente","Sin actividad reciente","Aucune activité récente","Nessuna attività recente","Keine aktuellen Aktivitäten"},
