@@ -110,3 +110,7 @@ System tiles never launch native Vita system applications. Store is a local inst
 
 ## Alpha 00.26 — Orbis Net
 Native offline browser with eight fictional websites plus directory, three independent tabs, per-tab history/back/forward, local article pages, search directory links, distinct search/social/news/encyclopedia/gallery/store layouts. All URLs use local:// and reserved .invalid names. No HTTP, logins, real transactions or external browser. Original fictional static content and procedural illustrations; no actual streaming inside ClipTube. Existing offline system apps, camera and video diagnostics preserved. Browser content currently English; hardware navigation/rendering not yet tested.
+
+
+## Alpha 00.27
+Hardware log confirms valid AvPlayer handle and successful AddSource for user file and diagnostic MP4, but no first frame before exit (4–5 s). Default native autoStart with standard file I/O; event callback tracks READY and state IDs; manual native I/O fallback and separate custom I/O mode, immediate Triangle switching. Per-second stream count, events, buffer allocation/failures and read count in logs; loading status visible. Separate MP4/MJPEG diagnostic menu items, no external app. Hardware playback not yet verified. Orbis Net expands to six entries per site, distinct graphics, pagination, localized PT-BR/English article content, local session likes/saves; no actual web, payments or accounts. Other locales use English content. Existing private assets unchanged.

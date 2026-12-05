@@ -1410,8 +1410,8 @@ static void system_draw(void){
     }
     if(system_page==SYS_STORE||system_page==SYS_BROWSER||system_page==SYS_PLAYROOM)return;
     if(system_page==SYS_MEDIA){
-        const char *items[]={"Browse photos and videos","Video diagnostics","Browse photos"};
-        for(int i=0;i<3;i++){float y=115+i*53;if(i==system_pos)setting_selection(144,y,670);setting_line(144,y,670,items[i],NULL,18);}
+        const char *items[]={"Browse photos and videos","MP4 hardware test","MJPEG software test","Browse photos"};
+        for(int i=0;i<4;i++){float y=115+i*53;if(i==system_pos)setting_selection(144,y,670);setting_line(144,y,670,items[i],NULL,18);}
     }
 }
 #include "offline_apps.h"
@@ -1527,10 +1527,10 @@ static void input(unsigned p){
     if(zone==SYSTEM_PAGE){
         if(system_page==SYS_STORE||system_page==SYS_BROWSER||system_page==SYS_PLAYROOM){offline_input(p);return;}
         if(p&SCE_CTRL_CIRCLE){move_zone(HOME);return;}
-        int n=system_page==SYS_NEWS?news_count:3;
+        int n=system_page==SYS_NEWS?news_count:4;
         if(n>0){if(p&SCE_CTRL_UP&&system_pos>0)system_pos--;if(p&SCE_CTRL_DOWN&&system_pos<n-1)system_pos++;
             if(p&SCE_CTRL_CROSS){if(system_page==SYS_NEWS){option_app=news_items[system_pos];info_parent=SYSTEM_PAGE;info_scroll=0;move_zone(INFO_PAGE);}
-                else if(system_pos==1){media_mode=1;gallery_test();}else {media_mode=1;gallery_enter();if(system_pos==2){media_album=0;media_filter=1;}move_zone(GALLERY);}}}return;
+                else if(system_pos==1||system_pos==2){media_mode=1;gallery_test(system_pos==2);}else {media_mode=1;gallery_enter();if(system_pos==3){media_album=0;media_filter=1;}move_zone(GALLERY);}}}return;
     }
     if(zone==LIBRARY&&sort_open){if(p&(SCE_CTRL_CIRCLE|SCE_CTRL_SQUARE)){sort_open=0;return;}if(p&SCE_CTRL_UP)sort_choice=clamp(sort_choice-1,3);if(p&SCE_CTRL_DOWN)sort_choice=clamp(sort_choice+1,3);if(p&SCE_CTRL_CROSS){lib_sort=sort_choice;sort_open=0;home_config(1);rebuild_library();}return;}
     if(zone==LIBRARY&&!option_open&&((p&SCE_CTRL_SQUARE)||(!cat_focus&&lib_pos<LIB_COLS&&(p&SCE_CTRL_UP)))){sort_choice=lib_sort;sort_open=1;return;}
@@ -1638,8 +1638,8 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.26 boot; fictional offline web, camera and video diagnostics");flush_log();
-    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.26\n",v);fclose(v);}}
+    log_event("VitaOrbis 00.27 boot; event-driven AV diagnostics and expanded offline web");flush_log();
+    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.27\n",v);fclose(v);}}
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
