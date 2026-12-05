@@ -110,7 +110,8 @@ static float welcome_age;
 static int music_enabled=1, music_volume=100, sfx_enabled=1;
 static atomic_int sfx_event,sfx_on,sfx_level;
 static int sfx_volume=80;
-#define FX_COUNT 10
+#define FX_COUNT 11
+#define FX_NEGATIVE_DIALOG 11
 static struct {short *pcm;size_t frames;} fx[FX_COUNT+1];
 static int fx_loaded;
 static atomic_int music_active, music_stop, music_state, music_rc, music_level, music_track;
@@ -1638,8 +1639,8 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.28 boot; static PlayStation homepage");flush_log();
-    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.28\n",v);fclose(v);}}
+    log_event("VitaOrbis 00.29 boot; native negative dialog cue");flush_log();
+    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.29\n",v);fclose(v);}}
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -1666,11 +1667,14 @@ int main(void){
         else repeat=0;
         last=buttons;
         int osi=settings_item,oss=social_item,oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume,oo=option_open,oop=option_pos;
+        int browser_was_open=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice;
         input(press);
+        int browser_error_opened=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice&&!browser_was_open;
         if(os!=selected||of!=function||op!=profile||ol!=lib_pos||oc!=cat)focus_age=0;
         if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.24f);if(launch_mix>=1.f)launch_now();}
         else launch_mix=fmaxf(0,launch_mix-dt/.22f);
-        if(press&SCE_CTRL_CIRCLE){if(oz!=HOME||oo)cue(oz!=zone?7:3);}
+        if(browser_error_opened){cue(FX_NEGATIVE_DIALOG);log_event("sfx browser negative dialog cue=%d asset=%d",FX_NEGATIVE_DIALOG,fx[FX_NEGATIVE_DIALOG].pcm!=NULL);}
+        else if(press&SCE_CTRL_CIRCLE){if(oz!=HOME||oo)cue(oz!=zone?7:3);}
         else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE)){
             /* PS4 reference: Src20 Log Login is the welcome-to-user-picker cue,
                not the cue for confirming the selected profile. */

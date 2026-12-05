@@ -118,3 +118,7 @@ Hardware log confirms valid AvPlayer handle and successful AddSource for user fi
 
 ## Alpha 00.28 — static PlayStation homepage
 Replaces Orbis Net and all fictional pages with a single native-rendered offline PlayStation homepage mock, using the existing local PS logo, white navigation, corporate header and fixed blue hero. The displayed URL is decorative; no HTTP, editable URL, sign-in, real links, tabs or dynamic content. Attempts to open links/change sites display the humorous localized message ("Ok, isso aqui ainda não é um PS4!" in Brazilian Portuguese). X/Circle dismiss; Circle from the page returns home. PT-BR/English page copy; dialog joke in six existing languages. Unofficial simulation, not a live or pixel-identical snapshot of playstation.com. No changes to gallery, camera, metadata, music or other system apps. Hardware testing pending.
+
+
+## Alpha 00.29 — browser negative dialog sound
+When the offline browser joke dialog first opens, dispatch dedicated SFX bank 11 (user-provided Src13 Se Dlg Show Nega, mono 48 kHz signed 16-bit PCM). Prioritize it over the generic confirm/back cue, so one negative dialog cue plays per opening; dismissing is unchanged. Respects existing SFX enable/volume, uses existing audio mixer. Original ten sounds retained. Private VPK includes audio/sfx/11.pcm; public CI uses existing synthesized fallback if absent. No other functional changes; hardware test pending.
