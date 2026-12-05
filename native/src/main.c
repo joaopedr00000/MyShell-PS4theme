@@ -40,6 +40,7 @@
 #define C(r,g,b,a) RGBA8(r,g,b,a)
 #define WHITE C(242,249,255,255)
 #define LIGHT C(188,220,247,255)
+#include "i18n.h"
 
 typedef struct { char id[10], name[128], category[12]; int kind, favorite; unsigned recent; } App;
 enum { ALL, GAMES, APPLICATIONS, HOMEBREW, RECENT, FAVORITES, CAT_COUNT };
@@ -59,11 +60,11 @@ static void log_event(const char *fmt,...){
 static void flush_log(void){if(log_file)fflush(log_file);}
 static App apps[MAX_APPS];
 static int count, selected, function, profile=1, running=1;
-enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME };
-static int zone=WELCOME, setting=0, lib_top;
-static vita2d_texture *welcome_logo,*avatar_tex;
-static vita2d_texture *ui_tex[8];
-static const char *ui_names[]={"plus","info","friends","messages","trophy","settings","power","online"};
+enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME, POWER_MENU, SAFETY_MENU };
+static int zone=WELCOME, setting=0, lib_top,power_pos,library_parent=HOME;
+static vita2d_texture *welcome_logo,*avatar_tex,*boot_logo;
+static vita2d_texture *ui_tex[9];
+static const char *ui_names[]={"plus","info","friends","messages","trophy","settings","power","online","library"};
 static atomic_int social_stop,social_ready,social_state,social_state_rc,social_count,social_count_rc,social_entries_rc,social_entries;
 static SceUID social_thread=-1;
 /* Read-only Vita NP exports not declared by public VitaSDK headers. */
@@ -77,6 +78,7 @@ static atomic_int avatar_result,avatar_cancel;
 static unsigned char avatar_rgba[128*128*4];
 static char avatar_name[17];
 static float welcome_age;
+#define INTRO_END 9.6f
 static int music_enabled=1, music_volume=100, sfx_enabled=1;
 static atomic_int sfx_event,sfx_on,sfx_level;
 static int sfx_volume=80;
@@ -375,7 +377,7 @@ static void rebuild_library(void){
         int x=lib_items[i],j=i;while(j>0&&apps[lib_items[j-1]].recent<apps[x].recent){lib_items[j]=lib_items[j-1];j--;}lib_items[j]=x;
     }
     lib_pos=0;lib_top=0;lib_scroll=0;
-    log_event("library category=%s count=%d",cats[cat],lib_count);
+    log_event("library category=%s count=%d",tr(cats[cat]),lib_count);
 }
 
 #define CACHE 24
@@ -740,7 +742,7 @@ static float draw_art_layers(void){
     draw_bg(bg_front,a/fmaxf(.14f,1.f-b));draw_bg(bg_next,b);
     return a+b;
 }
-static void text(float x,float y,float scale,unsigned c,const char *s){vita2d_pgf_draw_text(font,x,y+ui_y,opacity(c),scale,s);}
+static void text(float x,float y,float scale,unsigned c,const char *s){vita2d_pgf_draw_text(font,x,y+ui_y,opacity(c),scale,tr(s));}
 static void box(float x,float y,float w,float h,unsigned c){vita2d_draw_rectangle(x,y+ui_y,w,h,opacity(c));}
 static void outline(float x,float y,float w,float h){x=roundf(x);y=roundf(y);w=roundf(w);h=roundf(h);box(x-2,y-2,w+4,2,WHITE);box(x-2,y+h,w+4,2,WHITE);box(x-2,y,2,h,WHITE);box(x+w,y,2,h,WHITE);}
 /* Original vector geometry; no proprietary icon textures. 24-unit grid.
@@ -867,7 +869,7 @@ static const int function_icons[]={I_INFO,I_FRIENDS,I_MAIL,I_USER,I_TROPHY,I_LIB
 #define FUNC_COUNT 8
 static const int category_icons[]={I_GRID,I_GAME,I_APP,I_CODE,I_CLOCK,I_STAR};
 static void centered(float x,float y,float scale,unsigned color,const char *s){
-    text(x-vita2d_pgf_text_width(font,scale,s)/2.f,y,scale,color,s);
+    text(x-vita2d_pgf_text_width(font,scale,tr(s))/2.f,y,scale,color,s);
 }
 static void save_theme(void){
     FILE *f=fopen(DATA "/theme.cfg","w");if(f){fprintf(f,"%d %d\n",dynamic_theme,game_art);fclose(f);}
@@ -908,7 +910,7 @@ static int decode_avatar(const char *path){
 }
 static atomic_int avatar_net_stage,avatar_net_rc;
 static int avatar_step(int stage,int rc){atomic_store(&avatar_net_stage,stage);atomic_store(&avatar_net_rc,rc);return rc;}
-static int fetch_avatar(const char *url,const char *dest){
+static int fetch_resource(const char *url,const char *dest,atomic_int *cancel,size_t limit,int avatar){
     int ni=0,si=0,hi=0,t=-1,c=-1,r=-1,result=-10;
     void *mem=malloc(1024*1024);FILE *f=NULL;
     if(!mem)return -11;
@@ -924,28 +926,29 @@ static int fetch_avatar(const char *url,const char *dest){
     hi=1;
     result=sceHttpsEnableOption(SCE_HTTPS_FLAG_SERVER_VERIFY|SCE_HTTPS_FLAG_CN_CHECK|SCE_HTTPS_FLAG_NOT_AFTER_CHECK|SCE_HTTPS_FLAG_NOT_BEFORE_CHECK|SCE_HTTPS_FLAG_KNOWN_CA_CHECK);
     if(result<0)goto done;
-    t=sceHttpCreateTemplate("VitaOrbis/0.0.13",SCE_HTTP_VERSION_1_1,0);if(t<0){result=t;goto done;}
+    t=sceHttpCreateTemplate("VitaOrbis/0.0.17 (https://github.com/joaopedr00000/MyShell-PS4theme)",SCE_HTTP_VERSION_1_1,0);if(t<0){result=t;goto done;}
+    #define NETSTEP(stage,call) (avatar?avatar_step(stage,(call)):(call))
     /* Configure per-request after connection creation. No auto redirect, auth or cookies. */
-    if(atomic_load(&avatar_cancel)){result=-13;goto done;}
+    if(atomic_load(cancel)){result=-13;goto done;}
     c=sceHttpCreateConnectionWithURL(t,url,0);if(c<0){result=c;goto done;}
     r=sceHttpCreateRequestWithURL(c,SCE_HTTP_METHOD_GET,url,0);if(r<0){result=r;goto done;}
-    if((result=avatar_step(1,sceHttpSetAutoRedirect(r,0)))<0)goto done;
-    if((result=avatar_step(2,sceHttpSetAuthEnabled(r,0)))<0)goto done;
+    if((result=NETSTEP(1,sceHttpSetAutoRedirect(r,0)))<0)goto done;
+    if((result=NETSTEP(2,sceHttpSetAuthEnabled(r,0)))<0)goto done;
     /* Cookie engine is not initialized, no cookie jar or cookie headers are used. */
-    if((result=avatar_step(3,sceHttpSetResolveTimeOut(r,3000000)))<0)goto done;
-    if((result=avatar_step(4,sceHttpSetResolveRetry(r,1)))<0)goto done;
-    if((result=avatar_step(5,sceHttpSetConnectTimeOut(r,4000000)))<0)goto done;
-    if((result=avatar_step(6,sceHttpSetSendTimeOut(r,4000000)))<0)goto done;
-    if((result=avatar_step(7,sceHttpSetRecvTimeOut(r,4000000)))<0)goto done;
-    result=avatar_step(8,sceHttpSendRequest(r,NULL,0));if(result<0)goto done;
-    int code=0;if(sceHttpGetStatusCode(r,&code)<0||code!=200){avatar_step(9,code);result=-14;goto done;}
+    if((result=NETSTEP(3,sceHttpSetResolveTimeOut(r,3000000)))<0)goto done;
+    if((result=NETSTEP(4,sceHttpSetResolveRetry(r,1)))<0)goto done;
+    if((result=NETSTEP(5,sceHttpSetConnectTimeOut(r,4000000)))<0)goto done;
+    if((result=NETSTEP(6,sceHttpSetSendTimeOut(r,4000000)))<0)goto done;
+    if((result=NETSTEP(7,sceHttpSetRecvTimeOut(r,4000000)))<0)goto done;
+    result=NETSTEP(8,sceHttpSendRequest(r,NULL,0));if(result<0)goto done;
+    int code=0;if(sceHttpGetStatusCode(r,&code)<0||code!=200){NETSTEP(9,code);result=-14;goto done;}
     f=fopen(dest,"wb");if(!f){result=-15;goto done;}
     unsigned char buf[4096];size_t size=0;uint64_t started=ticks();
     for(;;){
-        if(atomic_load(&avatar_cancel)||ticks()-started>10000000){result=-16;break;}
+        if(atomic_load(cancel)||ticks()-started>20000000){result=-16;break;}
         int n=sceHttpReadData(r,buf,sizeof buf);if(n<0){result=n;break;}
         if(!n){result=size?0:-17;break;}
-        if(size+(size_t)n>512*1024||fwrite(buf,1,n,f)!=(size_t)n){result=-18;break;}size+=n;
+        if(size+(size_t)n>limit||fwrite(buf,1,n,f)!=(size_t)n){result=-18;break;}size+=n;
     }
 done:
     if(f&&fclose(f))result=-19;
@@ -953,7 +956,10 @@ done:
     if(hi)sceHttpTerm();if(si)sceSslTerm();if(ni)sceNetTerm();free(mem);
     if(result!=0)sceIoRemove(dest);
     return result;
+    #undef NETSTEP
 }
+static int fetch_avatar(const char *url,const char *dest){return fetch_resource(url,dest,&avatar_cancel,512*1024,1);}
+
 static int avatar_worker(SceSize n,void *arg){
     (void)n;(void)arg;
     /* Query the public online ID only; failure is harmless. */
@@ -1036,18 +1042,19 @@ static void social_shutdown(void){
 }
 static void ui_load(void){
     int loaded=0;
-    for(int i=0;i<8;i++){
+    for(int i=0;i<9;i++){
         char p[100];snprintf(p,sizeof p,"app0:/ui/icons/%s.png",ui_names[i]);
         ui_tex[i]=vita2d_load_PNG_file(p);
         if(ui_tex[i]){vita2d_texture_set_filters(ui_tex[i],SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);loaded++;}
     }
-    log_event("ui textures=%d/8",loaded);
+    log_event("ui textures=%d/9",loaded);
 }
-static void ui_free(void){for(int i=0;i<8;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
+static void ui_free(void){for(int i=0;i<9;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
 static void ui_icon(int id,float x,float y,float size){
     if(ui_tex[id])fit_art(ui_tex[id],x,y,size,size,0);
-    else {const char *fallback[]={"+","i","Friends","Msg","Trophy","Settings","Power",""};if(id!=7)centered(x+size/2,y+size*.75f,.62f,WHITE,fallback[id]);}
+    else {const char *fallback[]={"+","i","Friends","Msg","Trophy","Settings","Power","","Library"};if(id!=7)centered(x+size/2,y+size*.75f,.62f,WHITE,fallback[id]);}
 }
+#include "metadata.h"
 static void topbar(void){
     char clock[32]="--:--";time_t now=time(NULL);struct tm *tm=localtime(&now);
     if(tm)strftime(clock,sizeof clock,"%H:%M",tm);
@@ -1071,11 +1078,27 @@ static void brand_draw(float alpha){
     }else text(55,79,1.75f,C(255,255,255,(int)(255*alpha)),"PS VITA");
 }
 static void welcome_draw(void){
-    float a=smooth01(welcome_age/.65f);
-    brand_draw(a);
-    unsigned tint=C(255,255,255,(int)(255*a));
-    centered(480,252,1.05f,tint,"Welcome Back to PlayStation");
-    centered(480,291,.80f,tint,"Press the X button to use the controller.");
+    float t=welcome_age;
+    if(t<8.2f){
+        box(0,0,960,544,C(2,3,27,255));
+        if(t<4.5f){
+            float a=smooth01(t/.55f)*(1.f-smooth01((t-3.8f)/.7f));
+            if(boot_logo){float h=100,w=h*vita2d_texture_get_width(boot_logo)/vita2d_texture_get_height(boot_logo);vita2d_draw_texture_tint_scale(boot_logo,480-w/2,272-h/2,w/vita2d_texture_get_width(boot_logo),h/vita2d_texture_get_height(boot_logo),C(255,255,255,(int)(255*a)));}
+            else centered(480,280,1.6f,C(255,255,255,(int)(255*a)),"PlayStation");
+        }else{
+            float a=smooth01((t-4.5f)/.45f)*(1.f-smooth01((t-7.55f)/.65f));
+            const char *msg="See important health and safety warnings in the Settings menu.";
+            float sc=.98f;while(sc>.65f&&vita2d_pgf_text_width(font,sc,tr(msg))>890)sc-=.03f;
+            centered(480,278,sc,C(255,255,255,(int)(255*a)),msg);
+        }
+        return;
+    }
+    float age=t-8.2f,m=smooth01((age-.2f)/.85f),a=smooth01(age/.35f);
+    if(welcome_logo){float w=238,h=w*vita2d_texture_get_height(welcome_logo)/vita2d_texture_get_width(welcome_logo);float x=480-w/2+(52-(480-w/2))*m,y=272-h/2+(31-(272-h/2))*m;vita2d_draw_texture_tint_scale(welcome_logo,x,y,w/vita2d_texture_get_width(welcome_logo),h/vita2d_texture_get_height(welcome_logo),opacity(C(255,255,255,(int)(255*a))));}
+    else {float x=400+(55-400)*m,y=280+(79-280)*m;text(x,y,1.75f,C(255,255,255,(int)(255*a)),"PS VITA");}
+    float f=smooth01((age-1.05f)/.35f);
+    centered(480,252,1.05f,C(255,255,255,(int)(255*f)),"Welcome Back to PlayStation");
+    centered(480,291,.80f,C(255,255,255,(int)(255*f)),"Press the X button to use the controller.");
 }
 static void login_draw(void){
     brand_draw(1.f);
@@ -1102,8 +1125,7 @@ static void tile(int ix,float x,float y,float size,int active){
         else {glyph(apps[ix].kind==GAMES?I_GAME:I_APP,x+size*.25f,y+size*.19f,size*.5f,WHITE);centered(x+size/2,y+size*.84f,.64,WHITE,apps[ix].id);}
         if(apps[ix].favorite){box(x+size-26,y+3,23,23,C(4,29,78,180));glyph(I_STAR,x+size-24,y+5,19,C(248,221,132,255));}
     }else {
-        glyph(I_LIBRARY,x+size*.22f,y+size*.16f,size*.56f,WHITE);
-        centered(x+size/2,y+size*.84f,.9,WHITE,"Library");
+        ui_icon(8,x+size*.23f,y+size*.23f,size*.54f);
     }
     if(active){
         outline(x,y,size,size+29);
@@ -1119,7 +1141,7 @@ static void home_draw(void){
         int active=zone==FUNCTIONS&&function==i;
         unsigned color=active?WHITE:C(215,236,255,185);
         float sz=30+15*function_scale[i];
-        int image_id[]={1,2,3,-1,4,-1,5,6};
+        int image_id[]={1,2,3,-1,4,8,5,6};
         if(image_id[i]>=0)ui_icon(image_id[i],x+24-sz/2,function_y+21-sz/2,sz);else glyph(function_icons[i],x+24-sz/2,function_y+21-sz/2,sz,color);
         if(active)centered(x+24,function_y+63,.76,WHITE,funcs[i]);
     }ui_alpha=a;}
@@ -1128,7 +1150,7 @@ static void home_draw(void){
         text(72,128,1.38,WHITE,funcs[function]);
         if(function==1){
             int n=atomic_load(&social_count);char msg[96];
-            if(atomic_load(&social_ready)>0&&n>=0)snprintf(msg,sizeof msg,"Friends registered: %d. Online count unavailable.",n);
+            if(atomic_load(&social_ready)>0&&n>=0)snprintf(msg,sizeof msg,"%s: %d. %s",tr("Friends registered"),n,tr("Online count unavailable."));
             else snprintf(msg,sizeof msg,"PSN friends service: not available yet.");
             text(72,165,.9,LIGHT,msg);
         }else if(function==2||function==4)text(72,165,.9,LIGHT,"Online service not available in this launcher.");
@@ -1161,19 +1183,21 @@ static void home_draw(void){
             float dy=content_y+tile_size[selected]+65;
             gradient(72,dy,816,110,C(5,26,75,150),C(5,26,75,80));
             text(91,dy+32,.96,WHITE,"Information");
-            text(91,dy+61,.82,LIGHT,apps[selected].id);
-            text(91,dy+87,.85,WHITE,cats[apps[selected].kind]);
+            meta_draw(selected,91,dy+54,770);
         }
         ui_alpha=a;
     }
     if(count==0&&zone!=FUNCTIONS)text(72,445,.85,LIGHT,"No titles detected. Open Settings > Refresh; send session.log.");
 }
 static void list_draw(void){
-    text(55,63,1.50,WHITE,zone==SETTINGS?"Settings":"Library");
+    text(zone==LIBRARY?104:55,63,1.50,WHITE,zone==SETTINGS?"Settings":zone==POWER_MENU?"Power":zone==SAFETY_MENU?"Health and safety":"Library");
+    if(zone==LIBRARY)ui_icon(8,55,29,36);
+    if(zone==SAFETY_MENU){text(75,150,.96,WHITE,"Read the PS Vita system safety guide.");text(75,196,.96,WHITE,"Stop playing if you feel unwell.");return;}
+    if(zone==POWER_MENU){const char *items[]={"Switch User","Log Out","Exit VitaOrbis"};for(int i=0;i<3;i++){float y=125+i*60;gradient(75,y,810,50,C(40,116,190,125),C(15,55,120,125));text(96,y+32,1.f,WHITE,items[i]);if(i==power_pos)outline(75,y,810,50);}return;}
     if(zone==SETTINGS){
-        char volume[64],fxvol[64];snprintf(volume,sizeof volume,"Music volume: %d%%",music_volume);snprintf(fxvol,sizeof fxvol,"Effects volume: %d%%",sfx_volume);
-        const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off",music_enabled?"System music: On":"System music: Off",volume,sfx_enabled?"Sound effects: On":"Sound effects: Off",fxvol,"Refresh installed titles","Diagnostics","Return to home"};
-        for(int i=0;i<9;i++){float y=114+i*41;gradient(75,y,810,36,C(40,116,190,125),C(15,55,120,125));text(92,y+28,.92,WHITE,rows[i]);if(i==3){box(550,y+20,260,4,C(180,220,255,100));box(550,y+20,260*music_volume/100.f,4,WHITE);}if(i==setting)outline(75,y,810,36);}
+        char volume[96],fxvol[96],lang[96];snprintf(volume,sizeof volume,"%s: %d%%",tr("Music volume"),music_volume);snprintf(fxvol,sizeof fxvol,"%s: %d%%",tr("Effects volume"),sfx_volume);snprintf(lang,sizeof lang,"%s: %s",tr("Language"),lang_names[language]);
+        const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off",music_enabled?"System music: On":"System music: Off",volume,sfx_enabled?"Sound effects: On":"Sound effects: Off",fxvol,"Refresh installed titles","Diagnostics",lang,online_info?"Online game info: On":"Online game info: Off","Health and safety","Return to home"};
+        for(int i=0;i<12;i++){float y=82+i*37;gradient(75,y,810,32,C(40,116,190,125),C(15,55,120,125));text(92,y+23,.86,WHITE,rows[i]);if(i==3||i==5){int v=i==3?music_volume:sfx_volume;box(600,y+16,220,4,C(180,220,255,100));box(600,y+16,220*v/100.f,4,WHITE);}if(i==setting)outline(75,y,810,32);}
     }else{
         for(int i=0;i<CAT_COUNT;i++){
             float y=114+i*48;
@@ -1225,7 +1249,8 @@ static void draw_options(void){
 }
 static void move_zone(int z){
     if(zone!=z){log_event("zone %d -> %d",zone,z);page_from=zone;page_age=home_zone(zone)&&home_zone(z)?1.f:0.f;focus_age=0;}
-    zone=z;option_open=0;if(z==WELCOME)welcome_age=0;music_update();if(z==LIBRARY){cat_focus=1;rebuild_library();}
+    if(z==LIBRARY&&zone!=LIBRARY)library_parent=zone==FUNCTIONS?FUNCTIONS:HOME;
+    zone=z;option_open=0;if(z==WELCOME)welcome_age=8.2f;if(z==POWER_MENU)power_pos=0;music_update();if(z==LIBRARY){cat_focus=1;rebuild_library();}
 }
 static void launch(void){
     if(selected>=count){move_zone(LIBRARY);return;}
@@ -1260,8 +1285,7 @@ static void input(unsigned p){
         return;
     }
     if(zone==WELCOME){
-        if(p&(SCE_CTRL_CROSS|SCE_CTRL_START))move_zone(LOGIN);
-        if(p&SCE_CTRL_CIRCLE)running=0;
+        if(welcome_age>=INTRO_END&&(p&(SCE_CTRL_CROSS|SCE_CTRL_START)))move_zone(LOGIN);
         return;
     }
     if(zone==LOGIN){
@@ -1272,10 +1296,13 @@ static void input(unsigned p){
         return;
     }
     if(p&SCE_CTRL_START){move_zone(LIBRARY);return;}
-    if(p&SCE_CTRL_CIRCLE){if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}move_zone(zone==HOME?LOGIN:HOME);return;}
+    if(p&SCE_CTRL_CIRCLE){if(zone==HOME)return;if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}if(zone==LIBRARY)move_zone(library_parent);else if(zone==SAFETY_MENU)move_zone(SETTINGS);else if(zone==SETTINGS||zone==POWER_MENU)move_zone(FUNCTIONS);else move_zone(HOME);return;}
+    if(zone==SAFETY_MENU)return;
+    if(zone==POWER_MENU){if(p&SCE_CTRL_UP)power_pos=clamp(power_pos-1,2);if(p&SCE_CTRL_DOWN)power_pos=clamp(power_pos+1,2);if(p&SCE_CTRL_CROSS){if(power_pos<2)move_zone(LOGIN);else running=0;}return;}
     if(zone==SETTINGS){
-        if(p&SCE_CTRL_UP)setting=clamp(setting-1,8);
-        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,8);
+        if(p&SCE_CTRL_UP)setting=clamp(setting-1,11);
+        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,11);
+        if(setting==8&&(p&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT))){language=(language+LANG_COUNT+((p&SCE_CTRL_RIGHT)?1:-1))%LANG_COUNT;locale_save();}
         if(setting==3){
             int old=music_volume;
             if(p&SCE_CTRL_LEFT)music_volume=clamp(music_volume-10,100);
@@ -1297,6 +1324,9 @@ static void input(unsigned p){
             else if(setting==5){sfx_volume=sfx_volume>=100?0:sfx_volume+10;music_save();}
             else if(setting==6){clear_icons();scan();memset(tile_scale,0,sizeof tile_scale);}
             else if(setting==7)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");
+            else if(setting==8){language=(language+1)%LANG_COUNT;locale_save();}
+            else if(setting==9){online_info=!online_info;locale_save();}
+            else if(setting==10)move_zone(SAFETY_MENU);
             else move_zone(HOME);
         }
     }else if(zone==LIBRARY){
@@ -1325,7 +1355,7 @@ static void input(unsigned p){
             if(function==3)move_zone(LOGIN);
             if(function==5)move_zone(LIBRARY);
             if(function==6)move_zone(SETTINGS);
-            if(function==7)running=0;
+            if(function==7)move_zone(POWER_MENU);
         }
     }else{
         int old=selected;
@@ -1343,16 +1373,16 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.16 boot; moving ribbons, layered background cache and cinematic dissolves");flush_log();
-    load_theme();
+    log_event("VitaOrbis 00.17 boot; localized UI, startup sequence, library texture and online metadata");flush_log();
+    load_theme();locale_load();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
     vita2d_set_vblank_wait(1);
     font=vita2d_load_default_pgf();if(!font){log_event("font load failed");vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
-    welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");ui_load();
+    welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();
     scan();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    start_loader();load_effects();avatar_start();social_start();music_start();int last_music=-1,last_track=-1;
+    start_loader();load_effects();avatar_start();social_start();meta_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
     unsigned frames=0,slow=0;last_flush=prev;
@@ -1374,18 +1404,19 @@ int main(void){
         if(os!=selected||of!=function||op!=profile||ol!=lib_pos||oc!=cat)focus_age=0;
         if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.24f);if(launch_mix>=1.f)launch_now();}
         else launch_mix=fmaxf(0,launch_mix-dt/.22f);
-        if(press&SCE_CTRL_CIRCLE)cue(oz==HOME&&zone==LOGIN?10:oz!=zone?7:3);
+        if(press&SCE_CTRL_CIRCLE){if(oz!=HOME||oo)cue(oz!=zone?7:3);}
         else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE)){
             /* PS4 reference: Src20 Log Login is the welcome-to-user-picker cue,
                not the cue for confirming the selected profile. */
             if(oz==WELCOME&&zone==LOGIN){cue(5);log_event("sfx welcome_to_profile cue=5");}
             else if(oz==LOGIN&&zone==HOME)cue(2);
+            else if(oz==POWER_MENU&&zone==LOGIN)cue(10);
             else cue(oz!=zone?6:2);
         }
         else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume||oo!=option_open||oop!=option_pos)cue(oz==LOGIN?4:oz==SETTINGS?8:1);
         if(!running)break;
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
-        avatar_poll();social_poll();update_layout();prepare_art();
+        avatar_poll();social_poll();meta_poll();update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
         float art_alpha=draw_art_layers();
@@ -1400,10 +1431,10 @@ int main(void){
         float m=smooth01(page_age/.36f);
         if(m<1.f&&page_from!=actual){
             zone=page_from;ui_alpha=1.f-m;ui_y=-16.f*m;
-            if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
+            if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS||zone==POWER_MENU||zone==SAFETY_MENU)list_draw();else home_draw();
         }
         zone=actual;ui_alpha=m;ui_y=20.f*(1.f-m);
-        if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
+        if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS||zone==POWER_MENU||zone==SAFETY_MENU)list_draw();else home_draw();
         ui_alpha=1.f;ui_y=0;
         draw_options();
         if(launch_mix>0)box(0,0,960,544,C(0,0,0,(int)(255*smooth01(launch_mix))));
@@ -1424,7 +1455,7 @@ int main(void){
         }
         if(now-last_flush>=1000000){flush_log();last_flush=now;}
     }
-    music_shutdown();free_effects();stop_loader();social_shutdown();avatar_shutdown();
+    music_shutdown();free_effects();stop_loader();social_shutdown();meta_shutdown();avatar_shutdown();
     log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
-    clear_icons();ui_free();if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
+    clear_icons();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
 }
