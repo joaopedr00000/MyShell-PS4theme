@@ -4,6 +4,12 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Limit Number of Content Items on Home Screen","Limitar itens na tela inicial","Limitar elementos de la pantalla de inicio","Limiter les éléments sur l’écran d’accueil","Limita elementi nella schermata iniziale","Anzahl der Inhalte im Home-Bildschirm begrenzen"},
+{"Classify as game","Classificar como jogo","Clasificar como juego","Classer comme jeu","Classifica come gioco","Als Spiel einstufen"},
+{"Classify as application","Classificar como aplicativo","Clasificar como aplicación","Classer comme application","Classifica come applicazione","Als Anwendung einstufen"},
+{"Automatic classification","Classificação automática","Clasificación automática","Classement automatique","Classificazione automatica","Automatische Klassifizierung"},
+{"Homebrew","Homebrew","Homebrew","Homebrew","Homebrew","Homebrew"},
+
 {"Communities","Comunidades","Comunidades","Communautés","Community","Communitys"},
 {"Events","Eventos","Eventos","Événements","Eventi","Events"},
 {"Party","Grupo de voz","Grupo de voz","Party","Party","Party"},
