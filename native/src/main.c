@@ -440,6 +440,14 @@ static int load_art_cpu(const char *path,ArtJob *a){
         png_image_free(&im);
     }else if(!strcasecmp(ext,".jpg")||!strcasecmp(ext,".jpeg"))p=decode_jpeg(path,a->bg,&w,&h);
     if(!p)return 0;
+    /* Remove transparent padding from cover art before downsampling. */
+    if(!a->bg){
+        unsigned l=w,r=0,t=h,b=0;
+        for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++)if(p[((size_t)y*w+x)*4+3]>=48){if(x<l)l=x;if(x>r)r=x;if(y<t)t=y;if(y>b)b=y;}
+        if(l<=r&&t<=b){unsigned nw=r-l+1,nh=b-t+1;
+            if(nw<w||nh<h){for(unsigned y=0;y<nh;y++)memmove(p+(size_t)y*nw*4,p+((size_t)(y+t)*w+l)*4,nw*4);w=nw;h=nh;}
+        }
+    }
     /* Covers need at most 192 pixels on their longest side. Preserve aspect
        ratio and bound GPU storage; full-screen backgrounds stay native. */
     unsigned max=w>h?w:h,limit=a->bg?960:192;
@@ -463,6 +471,10 @@ static void art_for_cpu(ArtJob *a){
     if(load_art_cpu(path,a))return;
     snprintf(path,sizeof path,DATA "/%s/%.9s.jpg",a->bg?"backgrounds":"covers",a->id);
     if(load_art_cpu(path,a))return;
+    if(!a->bg){
+        const char *fallback[]={"ur0:appmeta/%s/icon0.png","ux0:app/%s/sce_sys/icon0.png","vs0:app/%s/sce_sys/icon0.png","gro0:app/%s/sce_sys/icon0.png","uma0:app/%s/sce_sys/icon0.png"};
+        for(int k=0;k<5;k++){snprintf(path,sizeof path,fallback[k],a->id);if(load_art_cpu(path,a))return;}
+    }
     for(int k=0;k<5;k++){
         snprintf(dir,sizeof dir,formats[k],a->id);
         if(xml_name(dir,a->bg,name,sizeof name)){
@@ -471,10 +483,6 @@ static void art_for_cpu(ArtJob *a){
         for(int j=0;j<3;j++){
             snprintf(path,sizeof path,"%s/%s",dir,a->bg?bg[j]:gate[j]);if(load_art_cpu(path,a))return;
         }
-    }
-    if(!a->bg){
-        const char *fallback[]={"ur0:appmeta/%s/icon0.png","ux0:app/%s/sce_sys/icon0.png","vs0:app/%s/sce_sys/icon0.png","gro0:app/%s/sce_sys/icon0.png","uma0:app/%s/sce_sys/icon0.png"};
-        for(int k=0;k<5;k++){snprintf(path,sizeof path,fallback[k],a->id);if(load_art_cpu(path,a))return;}
     }
 }
 static int art_worker(SceSize n,void *arg){
@@ -608,6 +616,8 @@ static void prepare_art(void){
     /* Old artwork must disappear immediately on a new selection.
        Never composite two unrelated game images. */
     if(bg_index!=bg_wanted){
+        /* Fade to the neutral theme rather than flashing instantly. */
+        if(bg_current&&bg_fade>0){bg_fade=fmaxf(0,bg_fade-dt*6.f);return;}
         bg_fade=0;
         if(bg_current){vita2d_free_texture(bg_current);bg_current=NULL;}
         bg_index=-2;
@@ -638,7 +648,7 @@ static void draw_bg(vita2d_texture *t,float alpha){
 }
 static void text(float x,float y,float scale,unsigned c,const char *s){vita2d_pgf_draw_text(font,x,y,c,scale,s);}
 static void box(float x,float y,float w,float h,unsigned c){vita2d_draw_rectangle(x,y,w,h,c);}
-static void outline(float x,float y,float w,float h){box(x-2,y-2,w+4,2,WHITE);box(x-2,y+h,w+4,2,WHITE);box(x-2,y,2,h,WHITE);box(x+w,y,2,h,WHITE);}
+static void outline(float x,float y,float w,float h){x=roundf(x);y=roundf(y);w=roundf(w);h=roundf(h);box(x-2,y-2,w+4,2,WHITE);box(x-2,y+h,w+4,2,WHITE);box(x-2,y,2,h,WHITE);box(x+w,y,2,h,WHITE);}
 /* Original vector geometry; no proprietary icon textures. 24-unit grid.
  * Strokes are converted to triangles in the transient GPU vertex pool. */
 enum { I_INFO,I_FRIENDS,I_MAIL,I_USER,I_TROPHY,I_LIBRARY,I_SETTINGS,I_POWER,
@@ -779,6 +789,8 @@ static int decode_avatar(const char *path){
         memcpy(avatar_rgba+((size_t)y*128+x)*4,p+((size_t)((h-m)/2+y*m/128)*w+(w-m)/2+x*m/128)*4,4);
     free(p);png_image_free(&im);return 1;
 }
+static atomic_int avatar_net_stage,avatar_net_rc;
+static int avatar_step(int stage,int rc){atomic_store(&avatar_net_stage,stage);atomic_store(&avatar_net_rc,rc);return rc;}
 static int fetch_avatar(const char *url,const char *dest){
     int ni=0,si=0,hi=0,t=-1,c=-1,r=-1,result=-10;
     void *mem=malloc(1024*1024);FILE *f=NULL;
@@ -795,15 +807,21 @@ static int fetch_avatar(const char *url,const char *dest){
     hi=1;
     result=sceHttpsEnableOption(SCE_HTTPS_FLAG_SERVER_VERIFY|SCE_HTTPS_FLAG_CN_CHECK|SCE_HTTPS_FLAG_NOT_AFTER_CHECK|SCE_HTTPS_FLAG_NOT_BEFORE_CHECK|SCE_HTTPS_FLAG_KNOWN_CA_CHECK);
     if(result<0)goto done;
-    t=sceHttpCreateTemplate("VitaOrbis/0.0.10",SCE_HTTP_VERSION_1_1,0);if(t<0){result=t;goto done;}
-    if(sceHttpSetAutoRedirect(t,0)<0||sceHttpSetAuthEnabled(t,0)<0||sceHttpSetCookieEnabled(t,0)<0||
-       sceHttpSetResolveTimeOut(t,3000000)<0||sceHttpSetResolveRetry(t,0)<0||sceHttpSetConnectTimeOut(t,4000000)<0||
-       sceHttpSetSendTimeOut(t,4000000)<0||sceHttpSetRecvTimeOut(t,4000000)<0){result=-12;goto done;}
+    t=sceHttpCreateTemplate("VitaOrbis/0.0.13",SCE_HTTP_VERSION_1_1,0);if(t<0){result=t;goto done;}
+    /* Configure per-request after connection creation. No auto redirect, auth or cookies. */
     if(atomic_load(&avatar_cancel)){result=-13;goto done;}
     c=sceHttpCreateConnectionWithURL(t,url,0);if(c<0){result=c;goto done;}
     r=sceHttpCreateRequestWithURL(c,SCE_HTTP_METHOD_GET,url,0);if(r<0){result=r;goto done;}
-    result=sceHttpSendRequest(r,NULL,0);if(result<0)goto done;
-    int code=0;if(sceHttpGetStatusCode(r,&code)<0||code!=200){result=-14;goto done;}
+    if((result=avatar_step(1,sceHttpSetAutoRedirect(r,0)))<0)goto done;
+    if((result=avatar_step(2,sceHttpSetAuthEnabled(r,0)))<0)goto done;
+    /* Cookie engine is not initialized, no cookie jar or cookie headers are used. */
+    if((result=avatar_step(3,sceHttpSetResolveTimeOut(r,3000000)))<0)goto done;
+    if((result=avatar_step(4,sceHttpSetResolveRetry(r,1)))<0)goto done;
+    if((result=avatar_step(5,sceHttpSetConnectTimeOut(r,4000000)))<0)goto done;
+    if((result=avatar_step(6,sceHttpSetSendTimeOut(r,4000000)))<0)goto done;
+    if((result=avatar_step(7,sceHttpSetRecvTimeOut(r,4000000)))<0)goto done;
+    result=avatar_step(8,sceHttpSendRequest(r,NULL,0));if(result<0)goto done;
+    int code=0;if(sceHttpGetStatusCode(r,&code)<0||code!=200){avatar_step(9,code);result=-14;goto done;}
     f=fopen(dest,"wb");if(!f){result=-15;goto done;}
     unsigned char buf[4096];size_t size=0;uint64_t started=ticks();
     for(;;){
@@ -861,7 +879,7 @@ static void avatar_poll(void){
             if(avatar_tex)vita2d_texture_set_filters(avatar_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
         }
     }
-    log_event("avatar result=%08X texture=%d online_name=%d",(unsigned)res,!!avatar_tex,!!avatar_name[0]);
+    log_event("avatar result=%08X texture=%d online_name=%d net_stage=%d net_rc=%08X",(unsigned)res,!!avatar_tex,!!avatar_name[0],atomic_load(&avatar_net_stage),(unsigned)atomic_load(&avatar_net_rc));
 }
 static void avatar_shutdown(void){
     atomic_store(&avatar_cancel,1);
@@ -885,7 +903,7 @@ static void welcome_draw(void){
     if(welcome_logo){
         float k=238.f/vita2d_texture_get_width(welcome_logo);
         vita2d_draw_texture_tint_scale(welcome_logo,52,31,k,k,tint);
-    }else text(55,79,2.0f,tint,"PS4");
+    }else text(55,79,1.75f,tint,"PS VITA");
     centered(480,252,1.18f,tint,"Welcome Back to PlayStation");
     centered(480,291,.85f,tint,"Press the X button to use the controller.");
     /* PS button is owned by the Vita shell; X/START is reliable in a VPK. */
@@ -896,7 +914,7 @@ static void login_draw(void){
     centered(480,160,.93,LIGHT,"Who is using this controller?");
     const char *names[]={"New User",player_name,"Guest"};
     for(int i=0;i<3;i++){
-        float x=236+i*172,y=218;
+        float x=238+i*172-0.0f,y=218;
         gradient(x,y,140,140,C(47,141,219,200),C(12,57,134,220));
         if(i==1&&avatar_tex)fit_art(avatar_tex,x,y,140,140,1);else glyph(i==0?I_PLUS:I_USER,x+37,y+37,66,WHITE);
         centered(x+70,390,.95,WHITE,names[i]);
@@ -909,7 +927,10 @@ static void tile(int ix,float x,float y,float size,int active){
     gradient(x,y,size,size,C(29,97,178,255),C(10,43,104,255));
     if(ix<count){
         vita2d_texture *tex=icon_for(ix);
-        if(tex)fit_art(tex,x,y,size,size,0);
+        if(tex){float tw=vita2d_texture_get_width(tex),th=vita2d_texture_get_height(tex);
+            /* Full square cards: no letterboxing; wide LiveArea fallbacks stretch. */
+            if(tw>0&&th>0)vita2d_draw_texture_scale(tex,x,y,size/tw,size/th);
+        }
         else {glyph(apps[ix].kind==GAMES?I_GAME:I_APP,x+size*.25f,y+size*.19f,size*.5f,WHITE);centered(x+size/2,y+size*.84f,.64,WHITE,apps[ix].id);}
         if(apps[ix].favorite){box(x+size-26,y+3,23,23,C(4,29,78,180));glyph(I_STAR,x+size-24,y+5,19,C(248,221,132,255));}
     }else {
@@ -979,7 +1000,7 @@ static void list_draw(void){
         for(int i=lib_top;i<lib_count&&i<lib_top+5;i++){
             int ix=lib_items[i];float y=145+(i-lib_top)*66;
             box(310,y,585,60,C(14,51,103,190));
-            vita2d_texture *t=icon_for(ix);if(t)fit_art(t,317,y+4,74,52,0);
+            vita2d_texture *t=icon_for(ix);if(t)fit_art(t,326,y+4,52,52,1);
             char title[144];snprintf(title,sizeof title,"%s%s",apps[ix].favorite?"* ":"",apps[ix].name);
             text(402,y+27,.8,WHITE,title);text(402,y+47,.65,LIGHT,apps[ix].id);
             if(!cat_focus&&i==lib_pos)outline(310,y,585,60);
@@ -1095,14 +1116,14 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.12 boot; corrected worker priorities and welcome cue");flush_log();
+    log_event("VitaOrbis 00.13 boot; full square covers, avatar request diagnostics, visual polish");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
     vita2d_set_vblank_wait(1);
     font=vita2d_load_default_pgf();if(!font){log_event("font load failed");vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
-    welcome_logo=vita2d_load_PNG_file("app0:/ui/welcome_logo.png");
+    welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");
     scan();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     start_loader();load_effects();avatar_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
@@ -1139,8 +1160,8 @@ int main(void){
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
         draw_bg(bg_current,bg_fade);
         if(bg_current){
-            gradient(0,0,960,544,C(3,15,48,145),C(3,15,48,120));
-            if(dynamic_theme)ribbon(scene_time,1,0,.36f);
+            gradient(0,0,960,544,C(3,15,48,(int)(145*bg_fade)),C(3,15,48,(int)(120*bg_fade)));
+            if(dynamic_theme)ribbon(scene_time,1,0,.36f*bg_fade);
         }
         if(zone==WELCOME){welcome_age+=dt;welcome_draw();}else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}

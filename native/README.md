@@ -52,3 +52,7 @@ Tester-confirmed sound mapping: Src20 Se Log Login (bank 05) plays when X/START 
 
 ## Alpha 00.12
 Hardware logs from 00.10 showed both artwork and avatar thread creation failing with 0x80028023 (SCE_KERNEL_ERROR_ILLEGAL_PRIORITY). Both now use 0x10000110 (the known working music worker priority), with 0x10000100 fallback and separate creation/start diagnostics. No claim of restored artwork or PSN avatar until hardware validation. Preserves 00.11 welcome cue, all private assets and previous rendering changes. Refresh scan remains synchronous; the reported 399 ms refresh spike is not addressed here.
+
+
+## Alpha 00.13
+Prioritize square icon0.png over wide LiveArea gate artwork (custom covers still first). Trim transparent margins on the CPU worker and fill square carousel tiles by stretching fallback artwork. Library thumbnails use square cover crop. Pixel-align selection outlines. Fade old backgrounds into neutral theme before loading new art; overlay fades with artwork. Welcome logo looks for ui/vita_logo.png, fallback PS VITA text. Avatar network config moved from template to request, no cookie engine initialized; resolve retry=1; logs record the failing stage and exact native code. TLS verification retained, no redirects/auth. Hardware testing pending. Refresh installed titles remains synchronous. Private music and effects unchanged.
