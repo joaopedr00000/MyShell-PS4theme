@@ -87,7 +87,16 @@ static atomic_int music_active, music_stop, music_state, music_rc, music_level, 
 static SceUID music_thread=-1;
 static vita2d_pgf *font;
 static char status[160];
-static float content_y=104, function_y=-100, scroll;
+static float content_y=104, function_y=170, scroll, function_mix, lib_scroll;
+static float ui_alpha=1.f,ui_y=0.f,page_age=1.f,focus_age=1.f;
+static int page_from=WELCOME,option_open,option_pos,launch_pending=-1;
+static float option_mix,launch_mix,profile_scale[3]={0,1,0},function_scale[8];
+#define LIB_COLS 3
+#define LIB_ROWS 4
+#define LIB_STEP 96.f
+static float smooth01(float t){t=fminf(1.f,fmaxf(0.f,t));return t*t*(3.f-2.f*t);}
+static unsigned opacity(unsigned c){return (c&0x00ffffffu)|((unsigned)(((c>>24)&255u)*fminf(1.f,fmaxf(0.f,ui_alpha)))<<24);}
+static int home_zone(int z){return z==HOME||z==DETAILS||z==FUNCTIONS;}
 static int dynamic_theme=1, game_art=1;
 static float scene_time=0;
 static float tile_scale[MAX_APPS+1],tile_x[MAX_APPS+1],tile_size[MAX_APPS+1];
@@ -365,11 +374,11 @@ static void rebuild_library(void){
     if(cat==RECENT)for(int i=1;i<lib_count;i++){
         int x=lib_items[i],j=i;while(j>0&&apps[lib_items[j-1]].recent<apps[x].recent){lib_items[j]=lib_items[j-1];j--;}lib_items[j]=x;
     }
-    lib_pos=0;lib_top=0;
+    lib_pos=0;lib_top=0;lib_scroll=0;
     log_event("library category=%s count=%d",cats[cat],lib_count);
 }
 
-#define CACHE 18
+#define CACHE 24
 typedef struct { int index, stamp; vita2d_texture *tex; } Cache;
 static Cache icons[CACHE];
 static int stamp;
@@ -585,40 +594,56 @@ static void accept_art(const unsigned char *keep,int wanted){
     free(job.pixels);job.pixels=NULL;atomic_store(&loader_state,0);
 }
 static void update_layout(void){
-    if(zone!=HOME&&zone!=DETAILS&&zone!=FUNCTIONS)return;
-    float target_y=zone==FUNCTIONS?365:zone==DETAILS?84:104;
-    float fy=zone==FUNCTIONS?227:-100;
-    float k=1-expf(-11*dt);
+    page_age=fminf(1.f,page_age+dt);focus_age=fminf(1.f,focus_age+dt);
+    float k=1-expf(-15*dt);
+    option_mix+=( (option_open?1.f:0.f)-option_mix)*(1-expf(-19*dt));
+    if(fabsf(option_mix-(option_open?1.f:0.f))<.002f)option_mix=option_open?1.f:0.f;
+    for(int i=0;i<3;i++)profile_scale[i]+=( (i==profile?1.f:0.f)-profile_scale[i])*k;
+    if(zone==LIBRARY){
+        int row=lib_pos/LIB_COLS,top=lib_top/LIB_COLS;
+        if(row<top)top=row;
+        if(row>=top+LIB_ROWS)top=row-LIB_ROWS+1;
+        lib_top=top*LIB_COLS;
+        lib_scroll+=(top*LIB_STEP-lib_scroll)*k;
+        if(fabsf(top*LIB_STEP-lib_scroll)<.4f)lib_scroll=top*LIB_STEP;
+    }
+    if(!home_zone(zone))return;
+    function_mix+=((zone==FUNCTIONS?1.f:0.f)-function_mix)*k;
+    if(fabsf(function_mix-(zone==FUNCTIONS?1.f:0.f))<.002f)function_mix=zone==FUNCTIONS?1.f:0.f;
+    float target_y=zone==FUNCTIONS?466:zone==DETAILS?77:104;
+    float fy=zone==FUNCTIONS?365:170;
     content_y+=(target_y-content_y)*k;function_y+=(fy-function_y)*k;
+    for(int i=0;i<8;i++)function_scale[i]+=((i==function?1.f:0.f)-function_scale[i])*k;
     float x=0;
     for(int i=0;i<=count;i++){
         float goal=i==selected&&zone!=FUNCTIONS?1:0;
         tile_scale[i]+=(goal-tile_scale[i])*k;
-        tile_size[i]=116+34*tile_scale[i];
-        tile_x[i]=x;x+=tile_size[i]+8;
+        tile_size[i]=104-15*function_mix+50*tile_scale[i];
+        tile_x[i]=x;x+=tile_size[i]+5;
     }
+    /* Anchor selected tile near the left, even at the end of the row. */
     float target=fmaxf(0,tile_x[selected]-124);
-    target=fminf(target,fmaxf(0,x-8-816));
-    scroll+=(target-scroll)*(1-expf(-14*dt));
+    scroll+=(target-scroll)*(1-expf(-19*dt));
+    if(fabsf(target-scroll)<.35f)scroll=target;
 }
 static void prepare_art(void){
     unsigned char keep[MAX_APPS]={0};
-    int queue[20],n=0,wanted=-1;
+    int queue[24],n=0,wanted=-1;
     uint64_t now=ticks();
     if(zone==HOME||zone==DETAILS||zone==FUNCTIONS){
         if(selected<count){keep[selected]=1;queue[n++]=selected;}
         for(int i=0;i<count;i++){
             float x=72+tile_x[i]-scroll;
             if(x+tile_size[i]>=-124&&x<=1084){
-                keep[i]=1;if(i!=selected&&n<20)queue[n++]=i;
+                keep[i]=1;if(i!=selected&&n<24)queue[n++]=i;
             }
         }
         if(game_art&&zone!=FUNCTIONS&&selected<count)wanted=selected;
     }else if(zone==LIBRARY){
-        if(lib_pos<lib_top)lib_top=lib_pos;
-        if(lib_pos>=lib_top+5)lib_top=lib_pos-4;
-        for(int i=lib_top;i<lib_count&&i<lib_top+5;i++){int ix=lib_items[i];keep[ix]=1;queue[n++]=ix;}
-        if(game_art&&!cat_focus&&lib_count)wanted=lib_items[lib_pos];
+        int first=(int)(lib_scroll/LIB_STEP);if(first<0)first=0;
+        if(lib_count){int ix=lib_items[lib_pos];keep[ix]=1;queue[n++]=ix;}
+        for(int i=first*LIB_COLS;i<lib_count&&i<(first+LIB_ROWS+1)*LIB_COLS;i++){int ix=lib_items[i];if(!keep[ix]&&n<24){keep[ix]=1;queue[n++]=ix;}}
+        /* Library uses the stable blue theme, not unrelated game backgrounds. */
     }
     if(wanted!=bg_wanted){bg_wanted=wanted;bg_since=now;}
     /* Old artwork must disappear immediately on a new selection.
@@ -642,8 +667,8 @@ static void fit_art(vita2d_texture *t,float x,float y,float w,float h,int cover)
     float tw=vita2d_texture_get_width(t),th=vita2d_texture_get_height(t);
     if(!tw||!th)return;
     float k=cover?fmaxf(w/tw,h/th):fminf(w/tw,h/th);
-    if(cover){float sw=w/k,sh=h/k;vita2d_draw_texture_part_scale(t,x,y,(tw-sw)/2,(th-sh)/2,sw,sh,k,k);}
-    else vita2d_draw_texture_scale(t,x+(w-tw*k)/2,y+(h-th*k)/2,k,k);
+    if(cover){float sw=w/k,sh=h/k;vita2d_draw_texture_tint_part_scale(t,x,y+ui_y,(tw-sw)/2,(th-sh)/2,sw,sh,k,k,opacity(0xffffffffu));}
+    else vita2d_draw_texture_tint_scale(t,x+(w-tw*k)/2,y+(h-th*k)/2+ui_y,k,k,opacity(0xffffffffu));
 }
 static void draw_bg(vita2d_texture *t,float alpha){
     if(!t||alpha<=0)return;
@@ -654,8 +679,8 @@ static void draw_bg(vita2d_texture *t,float alpha){
     float dy=(h-sh)*(.5f+(dynamic_theme?.19f*cosf(scene_time*.11f):0));
     vita2d_draw_texture_tint_part_scale(t,0,0,dx,dy,sw,sh,k,k,C(255,255,255,(int)(255*alpha)));
 }
-static void text(float x,float y,float scale,unsigned c,const char *s){vita2d_pgf_draw_text(font,x,y,c,scale,s);}
-static void box(float x,float y,float w,float h,unsigned c){vita2d_draw_rectangle(x,y,w,h,c);}
+static void text(float x,float y,float scale,unsigned c,const char *s){vita2d_pgf_draw_text(font,x,y+ui_y,opacity(c),scale,s);}
+static void box(float x,float y,float w,float h,unsigned c){vita2d_draw_rectangle(x,y+ui_y,w,h,opacity(c));}
 static void outline(float x,float y,float w,float h){x=roundf(x);y=roundf(y);w=roundf(w);h=roundf(h);box(x-2,y-2,w+4,2,WHITE);box(x-2,y+h,w+4,2,WHITE);box(x-2,y,2,h,WHITE);box(x+w,y,2,h,WHITE);}
 /* Original vector geometry; no proprietary icon textures. 24-unit grid.
  * Strokes are converted to triangles in the transient GPU vertex pool. */
@@ -686,7 +711,7 @@ static void rect_g(Glyph *g,float x,float y,float w,float h){
     float p[]={x,y,x+w,y,x+w,y+h,x,y+h};poly(g,p,4,1);
 }
 static void glyph(int id,float x,float y,float size,unsigned color){
-    Glyph g={.x=x,.y=y,.k=size/24.f,.color=color};
+    Glyph g={.x=x,.y=y+ui_y,.k=size/24.f,.color=opacity(color)};
     #define L(a,b,c,d) stroke(&g,a,b,c,d)
     #define R(a,b,c,d) rect_g(&g,a,b,c,d)
     #define O(a,b,c) arc(&g,a,b,c,0,6.2831853f,20)
@@ -725,6 +750,7 @@ static void glyph(int id,float x,float y,float size,unsigned color){
 /* Smooth gradient + 4 animated translucent mesh ribbons. 9 GPU strips
  * instead of hundreds of separate line/rectangle draws each frame. */
 static void gradient(float x,float y,float w,float h,unsigned a,unsigned b){
+    y+=ui_y;a=opacity(a);b=opacity(b);
     vita2d_color_vertex *v=vita2d_pool_memalign(4*sizeof(*v),sizeof(float));if(!v)return;
     v[0]=(vita2d_color_vertex){x,y,.5f,a};v[1]=(vita2d_color_vertex){x+w,y,.5f,a};
     v[2]=(vita2d_color_vertex){x,y+h,.5f,b};v[3]=(vita2d_color_vertex){x+w,y+h,.5f,b};
@@ -951,27 +977,31 @@ static void topbar(void){
     char pc[16];snprintf(pc,sizeof pc,"%d%%",battery);text(755,44,.75,LIGHT,pc);
     text(842,44,1,WHITE,clock);
 }
-static void welcome_draw(void){
-    float a=fminf(1.f,welcome_age*1.8f);
-    unsigned tint=C(255,255,255,(int)(255*a));
+static void brand_draw(float alpha){
+    unsigned tint=opacity(C(255,255,255,(int)(255*fminf(1.f,alpha))));
     if(welcome_logo){
         float k=238.f/vita2d_texture_get_width(welcome_logo);
-        vita2d_draw_texture_tint_scale(welcome_logo,52,31,k,k,tint);
-    }else text(55,79,1.75f,tint,"PS VITA");
-    centered(480,252,1.18f,tint,"Welcome Back to PlayStation");
-    centered(480,291,.85f,tint,"Press the X button to use the controller.");
-    /* PS button is owned by the Vita shell; X/START is reliable in a VPK. */
+        vita2d_draw_texture_tint_scale(welcome_logo,52,31+ui_y,k,k,tint);
+    }else text(55,79,1.75f,C(255,255,255,(int)(255*alpha)),"PS VITA");
+}
+static void welcome_draw(void){
+    float a=smooth01(welcome_age/.65f);
+    brand_draw(a);
+    unsigned tint=C(255,255,255,(int)(255*a));
+    centered(480,252,1.05f,tint,"Welcome Back to PlayStation");
+    centered(480,291,.80f,tint,"Press the X button to use the controller.");
 }
 static void login_draw(void){
-    centered(480,116,1.30,WHITE,"Select a user");
-    centered(480,160,.93,LIGHT,"Who is using this controller?");
+    brand_draw(1.f);
+    centered(480,138,1.03f,WHITE,"Who is using this controller?");
     const char *names[]={"New User",player_name,"Guest"};
     for(int i=0;i<3;i++){
-        float x=238+i*172-0.0f,y=218;
-        gradient(x,y,140,140,C(47,141,219,200),C(12,57,134,220));
-        if(i==1&&avatar_tex)fit_art(avatar_tex,x,y,140,140,1);else glyph(i==0?I_PLUS:I_USER,x+37,y+37,66,WHITE);
-        centered(x+70,390,.95,WHITE,names[i]);
-        if(i==profile){outline(x,y,140,140);gradient(x,y+142,140,28,C(47,136,219,140),C(12,57,134,80));centered(x+70,y+163,.8,WHITE,"Select");}
+        float k=profile_scale[i],sz=126+16*k,x=480+(i-1)*172-sz/2,y=237-(sz-126)/2;
+        gradient(x,y,sz,sz,C(47,141,219,200),C(12,57,134,220));
+        if(i==1&&avatar_tex)fit_art(avatar_tex,x,y,sz,sz,1);else glyph(i==0?I_PLUS:I_USER,x+sz*.265f,y+sz*.265f,sz*.47f,WHITE);
+        float a=ui_alpha;ui_alpha*=.8f+.2f*k;
+        centered(x+sz/2,y+sz+23,.82f,WHITE,names[i]);ui_alpha=a;
+        if(i==profile){outline(x,y,sz,sz+30);gradient(x,y+sz,sz,30,C(47,136,219,120),C(12,57,134,80));centered(x+sz/2,y+sz+22,.82f,WHITE,names[i]);}
     }
 }
 static void tile(int ix,float x,float y,float size,int active){
@@ -981,7 +1011,7 @@ static void tile(int ix,float x,float y,float size,int active){
         vita2d_texture *tex=icon_for(ix);
         if(tex){float tw=vita2d_texture_get_width(tex),th=vita2d_texture_get_height(tex);
             /* Full square cards: no letterboxing; wide LiveArea fallbacks stretch. */
-            if(tw>0&&th>0)vita2d_draw_texture_scale(tex,x,y,size/tw,size/th);
+            if(tw>0&&th>0)vita2d_draw_texture_tint_scale(tex,x,y+ui_y,size/tw,size/th,opacity(0xffffffffu));
         }
         else {glyph(apps[ix].kind==GAMES?I_GAME:I_APP,x+size*.25f,y+size*.19f,size*.5f,WHITE);centered(x+size/2,y+size*.84f,.64,WHITE,apps[ix].id);}
         if(apps[ix].favorite){box(x+size-26,y+3,23,23,C(4,29,78,180));glyph(I_STAR,x+size-24,y+5,19,C(248,221,132,255));}
@@ -990,24 +1020,25 @@ static void tile(int ix,float x,float y,float size,int active){
         centered(x+size/2,y+size*.84f,.9,WHITE,"Library");
     }
     if(active){
-        outline(x,y,size,size);
-        gradient(x,y+size+3,size,29,C(60,147,220,185),C(17,75,156,165));
-        centered(x+size/2,y+size+24,.86,WHITE,ix<count?"Start":"Open");
+        outline(x,y,size,size+29);
+        gradient(x,y+size,size,29,C(60,147,220,160),C(17,75,156,120));
+        centered(x+size/2,y+size+21,.78,WHITE,ix<count?"Start":"Open");
     }
 }
 static void home_draw(void){
-    topbar();
+    float a=ui_alpha;ui_alpha*=1.f-function_mix; if(ui_alpha>.015f)topbar();ui_alpha=a;
     
-    if(zone==FUNCTIONS)for(int i=0;i<FUNC_COUNT;i++){
+    if(function_mix>.015f){ui_alpha=a*function_mix;for(int i=0;i<FUNC_COUNT;i++){
         float x=78+i*108;
         int active=zone==FUNCTIONS&&function==i;
         unsigned color=active?WHITE:C(215,236,255,185);
-        if(active){gradient(x-13,function_y-9,74,68,C(65,151,225,100),C(24,75,156,70));outline(x-13,function_y-9,74,68);}
+        float sz=30+15*function_scale[i];
         int image_id[]={1,2,3,-1,4,-1,5,6};
-        if(image_id[i]>=0)ui_icon(image_id[i],x+3,function_y+4,42);else glyph(function_icons[i],x+3,function_y+4,42,color);
-        if(active)centered(x+24,function_y+80,.8,WHITE,funcs[i]);
-    }
+        if(image_id[i]>=0)ui_icon(image_id[i],x+24-sz/2,function_y+21-sz/2,sz);else glyph(function_icons[i],x+24-sz/2,function_y+21-sz/2,sz,color);
+        if(active)centered(x+24,function_y+63,.76,WHITE,funcs[i]);
+    }ui_alpha=a;}
     if(zone==FUNCTIONS){
+        ui_alpha=a*function_mix*smooth01(focus_age/.18f);
         text(72,128,1.38,WHITE,funcs[function]);
         if(function==1){
             int n=atomic_load(&social_count);char msg[96];
@@ -1021,55 +1052,96 @@ static void home_draw(void){
         else if(function==6)text(72,165,.9,LIGHT,"Personalize the interface.");
         else text(72,165,.9,LIGHT,"Return to the Vita system.");
     }
-    vita2d_set_clip_rectangle(0,64,960,497);vita2d_enable_clipping();
+    ui_alpha=a*(1.f-.45f*function_mix);
+    vita2d_set_clip_rectangle(0,64,960,544);vita2d_enable_clipping();
     for(int i=0;i<=count;i++){
         float size=tile_size[i],x=72+tile_x[i]-scroll;
         if(x+size<0||x>960)continue;
         tile(i,x,content_y,size,i==selected&&zone!=FUNCTIONS);
     }
-    vita2d_disable_clipping();
+    vita2d_disable_clipping();ui_alpha=a;
     if(zone!=FUNCTIONS){
         const char *name=selected<count?apps[selected].name:"Library";
-        float scale=1.18f;while(scale>.70f&&vita2d_pgf_text_width(font,scale,name)>730)scale-=.07f;
-        text(72,content_y+217,scale,WHITE,name);
+        float sx=72+tile_x[selected]-scroll+tile_size[selected]+12;
+        float sy=content_y+tile_size[selected]+21;
+        float scale=1.12f,avail=950-fmaxf(72,sx);
+        if(avail<120){sx=72;sy=content_y+tile_size[selected]+57;avail=870;}
+        while(scale>.63f&&vita2d_pgf_text_width(font,scale,name)>avail)scale-=.06f;
+        ui_alpha=a*smooth01(focus_age/.16f)*(1.f-function_mix);
+        vita2d_set_clip_rectangle(0,64,960,544);vita2d_enable_clipping();
+        text(sx,sy,scale,WHITE,name);vita2d_disable_clipping();
         if(zone==DETAILS&&selected<count){
-            gradient(72,content_y+238,816,96,C(5,26,75,185),C(5,26,75,110));
-            text(91,content_y+268,.85,LIGHT,apps[selected].id);
-            text(91,content_y+304,.90,WHITE,cats[apps[selected].kind]);
-        }else {glyph(I_DOWN,72,content_y+234,20,LIGHT);text(101,content_y+251,.76,LIGHT,"More information");}
+            float dy=content_y+tile_size[selected]+65;
+            gradient(72,dy,816,110,C(5,26,75,150),C(5,26,75,80));
+            text(91,dy+32,.96,WHITE,"Information");
+            text(91,dy+61,.82,LIGHT,apps[selected].id);
+            text(91,dy+87,.85,WHITE,cats[apps[selected].kind]);
+        }
+        ui_alpha=a;
     }
     if(count==0&&zone!=FUNCTIONS)text(72,445,.85,LIGHT,"No titles detected. Open Settings > Refresh; send session.log.");
 }
 static void list_draw(void){
-    topbar();text(75,104,1.5,WHITE,zone==SETTINGS?"Settings":"Library");
+    text(55,63,1.50,WHITE,zone==SETTINGS?"Settings":"Library");
     if(zone==SETTINGS){
         char volume[64],fxvol[64];snprintf(volume,sizeof volume,"Music volume: %d%%",music_volume);snprintf(fxvol,sizeof fxvol,"Effects volume: %d%%",sfx_volume);
         const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off",music_enabled?"System music: On":"System music: Off",volume,sfx_enabled?"Sound effects: On":"Sound effects: Off",fxvol,"Refresh installed titles","Diagnostics","Return to home"};
         for(int i=0;i<9;i++){float y=114+i*41;gradient(75,y,810,36,C(40,116,190,125),C(15,55,120,125));text(92,y+28,.92,WHITE,rows[i]);if(i==3){box(550,y+20,260,4,C(180,220,255,100));box(550,y+20,260*music_volume/100.f,4,WHITE);}if(i==setting)outline(75,y,810,36);}
     }else{
         for(int i=0;i<CAT_COUNT;i++){
-            float y=145+i*51;box(55,y,225,44,C(18,71,139,185));
-            glyph(category_icons[i],67,y+10,24,WHITE);text(103,y+28,.9,WHITE,cats[i]);
-            if(i==cat){if(cat_focus)outline(55,y,225,44);else box(55,y,4,44,WHITE);}
+            float y=114+i*48;
+            if(i==cat){box(44,y,188,42,C(20,85,167,120));if(cat_focus)outline(44,y,188,42);else box(44,y,3,42,WHITE);}
+            glyph(category_icons[i],55,y+10,23,WHITE);text(90,y+27,.82,WHITE,cats[i]);
         }
-        char heading[80];snprintf(heading,sizeof heading,"%s  (%d)",cats[cat],lib_count);text(311,130,.9,LIGHT,heading);
-        for(int i=lib_top;i<lib_count&&i<lib_top+5;i++){
-            int ix=lib_items[i];float y=145+(i-lib_top)*66;
-            box(310,y,585,60,C(14,51,103,190));
-            vita2d_texture *t=icon_for(ix);if(t)fit_art(t,326,y+4,52,52,1);
-            char title[144];snprintf(title,sizeof title,"%s%s",apps[ix].favorite?"* ":"",apps[ix].name);
-            text(402,y+27,.8,WHITE,title);text(402,y+47,.65,LIGHT,apps[ix].id);
-            if(!cat_focus&&i==lib_pos)outline(310,y,585,60);
+        char heading[80];snprintf(heading,sizeof heading,"%s  (%d)",cats[cat],lib_count);text(260,105,.85,LIGHT,heading);
+        vita2d_set_clip_rectangle(250,120,960,510);vita2d_enable_clipping();
+        int first=(int)(lib_scroll/LIB_STEP);if(first<0)first=0;
+        for(int i=first*LIB_COLS;i<lib_count&&i<(first+LIB_ROWS+1)*LIB_COLS;i++){
+            int ix=lib_items[i],col=i%LIB_COLS,row=i/LIB_COLS;
+            float x=256+col*230,y=124+row*LIB_STEP-lib_scroll;
+            box(x,y,222,90,C(14,51,103,160));
+            vita2d_texture *t=icon_for(ix);if(t)fit_art(t,x+3,y+3,84,84,1);
+            else glyph(I_GAME,x+20,y+20,44,LIGHT);
+            char title[128];snprintf(title,sizeof title,"%s%s",apps[ix].favorite?"* ":"",apps[ix].name);
+            /* Fit by UTF-8-safe shortening rather than overflow adjacent cards. */
+            size_t n=strlen(title);while(n&&vita2d_pgf_text_width(font,.66f,title)>127){
+                do{n--;}while(n&&((unsigned char)title[n]&0xc0)==0x80);title[n]=0;
+            }
+            text(x+94,y+31,.66f,WHITE,title);text(x+94,y+56,.54f,LIGHT,apps[ix].id);
+            if(!cat_focus&&i==lib_pos)outline(x,y,222,90);
         }
-        if(!lib_count)text(315,190,1,WHITE,"No titles in this category.");
+        vita2d_disable_clipping();
+        if(!lib_count)text(265,190,1,WHITE,"No titles in this category.");
+        if(lib_count>LIB_ROWS*LIB_COLS){float rows=(lib_count+LIB_COLS-1)/LIB_COLS,thumb=380*LIB_ROWS/rows;
+            box(948,124,2,380,C(190,220,255,55));box(948,124+lib_scroll/LIB_STEP/rows*380,2,thumb,C(220,240,255,190));}
     }
 }
+static void draw_options(void){
+    if(option_mix<.002f)return;
+    float a=ui_alpha;ui_alpha=option_mix;
+    box(0,0,960,544,C(0,8,30,125));
+    float x=960-286*smooth01(option_mix);
+    gradient(x,0,286,544,C(4,17,39,247),C(1,8,23,250));
+    text(x+24,66,1.1f,WHITE,"Options");
+    const char *rows[]={"Start",selected<count&&apps[selected].favorite?"Remove from favorites":"Add to favorites","Information","Close"};
+    for(int i=0;i<4;i++){
+        float y=105+i*47;
+        if(i==option_pos){box(x+13,y,260,42,C(44,104,164,165));outline(x+13,y,260,42);}
+        text(x+24,y+27,.83f,WHITE,rows[i]);
+    }
+    ui_alpha=a;
+}
 static void move_zone(int z){
-    if(zone!=z)log_event("zone %d -> %d",zone,z);
-    zone=z;if(z==WELCOME)welcome_age=0;music_update();if(z==LIBRARY){cat_focus=1;rebuild_library();}
+    if(zone!=z){log_event("zone %d -> %d",zone,z);page_from=zone;page_age=home_zone(zone)&&home_zone(z)?1.f:0.f;focus_age=0;}
+    zone=z;option_open=0;if(z==WELCOME)welcome_age=0;music_update();if(z==LIBRARY){cat_focus=1;rebuild_library();}
 }
 static void launch(void){
     if(selected>=count){move_zone(LIBRARY);return;}
+    if(launch_pending<0){launch_pending=selected;launch_mix=0;option_open=0;}
+}
+static void launch_now(void){
+    if(launch_pending<0)return;selected=launch_pending;launch_pending=-1;
+    if(selected>=count)return;
     char uri[80];snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",apps[selected].id);
     log_event("launch request id=%s",apps[selected].id);flush_log();
     atomic_store(&music_active,0);
@@ -1087,7 +1159,14 @@ static void favorite(int ix){
 }
 static int clamp(int x,int n){return x<0?0:x>n?n:x;}
 static void input(unsigned p){
-    if(!p)return;
+    if(!p||launch_pending>=0)return;
+    if(option_open){
+        if(p&(SCE_CTRL_CIRCLE|SCE_CTRL_TRIANGLE|SCE_CTRL_SELECT)){option_open=0;return;}
+        if(p&SCE_CTRL_UP)option_pos=clamp(option_pos-1,3);
+        if(p&SCE_CTRL_DOWN)option_pos=clamp(option_pos+1,3);
+        if(p&SCE_CTRL_CROSS){option_open=0;if(option_pos==0)launch();else if(option_pos==1)favorite(selected);else if(option_pos==2)move_zone(DETAILS);}
+        return;
+    }
     if(zone==WELCOME){
         if(p&(SCE_CTRL_CROSS|SCE_CTRL_START))move_zone(LOGIN);
         if(p&SCE_CTRL_CIRCLE)running=0;
@@ -1129,17 +1208,18 @@ static void input(unsigned p){
             else move_zone(HOME);
         }
     }else if(zone==LIBRARY){
-        if(p&SCE_CTRL_LEFT)cat_focus=1;
-        if(p&SCE_CTRL_RIGHT&&lib_count)cat_focus=0;
         if(cat_focus){
+            if((p&SCE_CTRL_RIGHT)&&lib_count){cat_focus=0;return;}
             int old=cat;
             if(p&SCE_CTRL_UP)cat=clamp(cat-1,CAT_COUNT-1);
             if(p&SCE_CTRL_DOWN)cat=clamp(cat+1,CAT_COUNT-1);
             if(cat!=old)rebuild_library();
             if((p&SCE_CTRL_CROSS)&&lib_count)cat_focus=0;
         }else if(lib_count){
-            if(p&SCE_CTRL_UP)lib_pos=clamp(lib_pos-1,lib_count-1);
-            if(p&SCE_CTRL_DOWN)lib_pos=clamp(lib_pos+1,lib_count-1);
+            if(p&SCE_CTRL_LEFT){if(lib_pos%LIB_COLS==0){cat_focus=1;return;}lib_pos--;}
+            if((p&SCE_CTRL_RIGHT)&&lib_pos%LIB_COLS<LIB_COLS-1&&lib_pos+1<lib_count)lib_pos++;
+            if(p&SCE_CTRL_UP)lib_pos=clamp(lib_pos-LIB_COLS,lib_count-1);
+            if(p&SCE_CTRL_DOWN)lib_pos=clamp(lib_pos+LIB_COLS,lib_count-1);
             if(p&SCE_CTRL_TRIANGLE){favorite(lib_items[lib_pos]);if(cat==FAVORITES)rebuild_library();}
             if((p&SCE_CTRL_CROSS)&&lib_count){selected=lib_items[lib_pos];launch();}
         }
@@ -1160,7 +1240,7 @@ static void input(unsigned p){
         if(p&SCE_CTRL_LEFT)selected=clamp(selected-1,count);
         if(p&SCE_CTRL_RIGHT)selected=clamp(selected+1,count);
         if(old!=selected)log_event("selection id=%s",selected<count?apps[selected].id:"library");
-        if(p&SCE_CTRL_TRIANGLE)favorite(selected);
+        if((p&(SCE_CTRL_TRIANGLE|SCE_CTRL_SELECT))&&selected<count){option_open=1;option_pos=0;return;}
         if(p&SCE_CTRL_UP)move_zone(zone==DETAILS?HOME:FUNCTIONS);
         if(p&SCE_CTRL_DOWN)move_zone(DETAILS);
         if(p&SCE_CTRL_CROSS)launch();
@@ -1171,7 +1251,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.14 boot; reference UI textures, no footer hints, PSN read-only probe");flush_log();
+    log_event("VitaOrbis 00.15 boot; reference motion, library grid and options drawer");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -1197,8 +1277,11 @@ int main(void){
         if(buttons==last && buttons){repeat++;if(repeat>=20&&(repeat-20)%6==0)press|=buttons&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT|SCE_CTRL_UP|SCE_CTRL_DOWN);}
         else repeat=0;
         last=buttons;
-        int oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume;
+        int oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume,oo=option_open,oop=option_pos;
         input(press);
+        if(os!=selected||of!=function||op!=profile||ol!=lib_pos||oc!=cat)focus_age=0;
+        if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.24f);if(launch_mix>=1.f)launch_now();}
+        else launch_mix=fmaxf(0,launch_mix-dt/.22f);
         if(press&SCE_CTRL_CIRCLE)cue(oz==HOME&&zone==LOGIN?10:oz!=zone?7:3);
         else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE)){
             /* PS4 reference: Src20 Log Login is the welcome-to-user-picker cue,
@@ -1207,7 +1290,7 @@ int main(void){
             else if(oz==LOGIN&&zone==HOME)cue(2);
             else cue(oz!=zone?6:2);
         }
-        else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume)cue(oz==LOGIN?4:oz==SETTINGS?8:1);
+        else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume||oo!=option_open||oop!=option_pos)cue(oz==LOGIN?4:oz==SETTINGS?8:1);
         if(!running)break;
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
         avatar_poll();social_poll();update_layout();prepare_art();
@@ -1218,7 +1301,18 @@ int main(void){
             gradient(0,0,960,544,C(3,15,48,(int)(145*bg_fade)),C(3,15,48,(int)(120*bg_fade)));
             if(dynamic_theme)ribbon(scene_time,1,0,.36f*bg_fade);
         }
-        if(zone==WELCOME){welcome_age+=dt;welcome_draw();}else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
+        /* Single-scene dissolution: fade out outgoing layer, then fade in
+           incoming layer against the continuously moving background.
+           No render-target allocation or per-frame artwork decoding. */
+        int actual=zone,draw_zone=zone;ui_alpha=1.f;ui_y=0;
+        if(page_age<.15f){draw_zone=page_from;ui_alpha=1.f-smooth01(page_age/.15f);ui_y=-12.f*(1-ui_alpha);}
+        else if(page_age<.43f){ui_alpha=smooth01((page_age-.15f)/.28f);ui_y=18.f*(1-ui_alpha);}
+        zone=draw_zone;
+        if(actual==WELCOME)welcome_age+=dt;
+        if(zone==WELCOME)welcome_draw();else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
+        zone=actual;ui_alpha=1.f;ui_y=0;
+        draw_options();
+        if(launch_mix>0)box(0,0,960,544,C(0,0,0,(int)(255*smooth01(launch_mix))));
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}
         if(status_frames>0){status_frames--;if(zone!=LOGIN&&zone!=WELCOME){box(65,454,830,34,C(4,26,72,185));text(77,478,.76,LIGHT,status);}}
         vita2d_end_drawing();
