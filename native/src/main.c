@@ -51,10 +51,12 @@ static void log_event(const char *fmt,...){
 static void flush_log(void){if(log_file)fflush(log_file);}
 static App apps[MAX_APPS];
 static int count, selected, function, profile, running=1;
-enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS };
-static int zone=LOGIN, setting=0, lib_top;
-static int music_enabled=1;
-static atomic_int music_active, music_stop, music_state, music_rc;
+enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME };
+static int zone=WELCOME, setting=0, lib_top;
+static vita2d_texture *welcome_logo;
+static float welcome_age;
+static int music_enabled=1, music_volume=100;
+static atomic_int music_active, music_stop, music_state, music_rc, music_level, music_track;
 static SceUID music_thread=-1;
 static vita2d_pgf *font;
 static char status[160];
@@ -69,33 +71,55 @@ static int status_frames=0;
 static uint16_t u16(const unsigned char *p) { return p[0]|((uint16_t)p[1]<<8); }
 static uint32_t u32(const unsigned char *p) { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 
-/* Decode only one 1024-frame block at a time, on a lower-priority worker.
-   All Vorbis and audio-port operations belong to this worker. */
+/* One streaming decoder and one output port, owned solely by this worker.
+ * 0 = paused, 1 = welcome/login, 2 = home. No whole-track PCM allocation. */
 static int music_worker(SceSize args,void *arg){
     (void)args;(void)arg;
-    FILE *f=fopen("app0:/audio/main.ogg","rb");
-    if(!f)f=fopen(DATA "/audio/main.ogg","rb");
-    if(!f){atomic_store(&music_rc,errno);atomic_store(&music_state,2);return 0;}
     OggVorbis_File vf;
-    int rc=ov_open(f,&vf,NULL,0);
-    if(rc<0){fclose(f);atomic_store(&music_rc,rc);atomic_store(&music_state,3);return 0;}
-    vorbis_info *vi=ov_info(&vf,-1);
-    if(!vi||vi->rate!=48000||vi->channels!=2){atomic_store(&music_rc,-1);atomic_store(&music_state,3);ov_clear(&vf);return 0;}
-    int port=-1;
+    int opened=0,track=0,port=-1,last_level=-1,fade=0,rc=0;
     short pcm[2048] __attribute__((aligned(64)));
     atomic_store(&music_state,1);
     while(!atomic_load(&music_stop)){
-        if(!atomic_load(&music_active)){
-            if(port>=0){sceAudioOutReleasePort(port);port=-1;}
+        int wanted=atomic_load(&music_active);
+        if(!wanted){
+            if(port>=0){sceAudioOutReleasePort(port);port=-1;last_level=-1;}
             sceKernelDelayThread(20000);continue;
+        }
+        if(wanted!=track){
+            if(opened){ov_clear(&vf);opened=0;}
+            track=wanted;fade=0;
+            atomic_store(&music_track,track);
+            const char *asset=track==1?"app0:/audio/login.ogg":"app0:/audio/main.ogg";
+            const char *local=track==1?DATA "/audio/login.ogg":DATA "/audio/main.ogg";
+            FILE *f=fopen(asset,"rb");if(!f)f=fopen(local,"rb");
+            if(!f){atomic_store(&music_rc,errno);atomic_store(&music_state,2);}
+            else{
+                rc=ov_open(f,&vf,NULL,0);
+                if(rc<0){fclose(f);atomic_store(&music_rc,rc);atomic_store(&music_state,3);}
+                else{
+                    vorbis_info *vi=ov_info(&vf,-1);
+                    if(!vi||vi->rate!=48000||vi->channels!=2||ov_streams(&vf)!=1){
+                        ov_clear(&vf);atomic_store(&music_rc,-1);atomic_store(&music_state,3);
+                    }else{opened=1;atomic_store(&music_rc,0);atomic_store(&music_state,1);}
+                }
+            }
+        }
+        if(!opened){
+            if(port>=0){sceAudioOutReleasePort(port);port=-1;last_level=-1;}
+            sceKernelDelayThread(30000);continue;
         }
         if(port<0){
             port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM,1024,48000,SCE_AUDIO_OUT_MODE_STEREO);
             if(port<0)port=sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_MAIN,1024,48000,SCE_AUDIO_OUT_MODE_STEREO);
             if(port<0){atomic_store(&music_rc,port);atomic_store(&music_state,4);break;}
-            int vol[2]={16384,16384};
+            last_level=-1;fade=0;
+        }
+        int level=atomic_load(&music_level);
+        if(level!=last_level){
+            int v=32768*level/100,vol[2]={v,v};
             rc=sceAudioOutSetVolume(port,SCE_AUDIO_VOLUME_FLAG_L_CH|SCE_AUDIO_VOLUME_FLAG_R_CH,vol);
             if(rc<0){atomic_store(&music_rc,rc);atomic_store(&music_state,4);break;}
+            last_level=level;
         }
         int got=0,attempts=0,section=0;
         memset(pcm,0,sizeof pcm);
@@ -108,35 +132,46 @@ static int music_worker(SceSize args,void *arg){
             atomic_store(&music_rc,rc);atomic_store(&music_state,3);goto done;
         }
         if(!got){atomic_store(&music_rc,-2);atomic_store(&music_state,3);break;}
-        if(!atomic_load(&music_active)||atomic_load(&music_stop))continue;
+        if(atomic_load(&music_active)!=track||atomic_load(&music_stop))continue;
+        /* 320 ms fade-in on track/port change; signed int multiplication fits. */
+        for(int i=0;i<1024&&fade<15360;i++,fade++){
+            pcm[2*i]=(short)((int)pcm[2*i]*fade/15360);
+            pcm[2*i+1]=(short)((int)pcm[2*i+1]*fade/15360);
+        }
         rc=sceAudioOutOutput(port,pcm);
         if(rc<0){atomic_store(&music_rc,rc);atomic_store(&music_state,4);break;}
         atomic_store(&music_state,5);
     }
 done:
     if(port>=0)sceAudioOutReleasePort(port);
-    ov_clear(&vf);return 0;
+    if(opened)ov_clear(&vf);
+    return 0;
 }
-static void music_update(void){atomic_store(&music_active,music_enabled&&zone!=LOGIN);}
+static void music_update(void){
+    atomic_store(&music_level,music_volume);
+    atomic_store(&music_active,music_enabled&&music_volume>0?(zone==WELCOME||zone==LOGIN?1:2):0);
+}
 static void music_start(void){
     FILE *f=fopen(DATA "/music.cfg","r");
-    if(f){int v;if(fscanf(f,"%d",&v)==1)music_enabled=!!v;fclose(f);}
+    if(f){int v,vol;if(fscanf(f,"%d",&v)==1)music_enabled=!!v;if(fscanf(f,"%d",&vol)==1&&vol>=0&&vol<=100)music_volume=vol;fclose(f);}
+    music_update();
+    log_event("music enabled=%d volume=%d",music_enabled,music_volume);
     music_thread=sceKernelCreateThread("orbisBGM",music_worker,0x10000110,128*1024,0,0,NULL);
     if(music_thread<0){atomic_store(&music_rc,music_thread);atomic_store(&music_state,4);return;}
     int rc=sceKernelStartThread(music_thread,0,NULL);
     if(rc<0){sceKernelDeleteThread(music_thread);music_thread=-1;atomic_store(&music_rc,rc);atomic_store(&music_state,4);}
-    music_update();
 }
 static void music_shutdown(void){
     atomic_store(&music_active,0);atomic_store(&music_stop,1);
     if(music_thread>=0){sceKernelWaitThreadEnd(music_thread,NULL,NULL);sceKernelDeleteThread(music_thread);music_thread=-1;}
 }
-static void music_toggle(void){
-    music_enabled=!music_enabled;music_update();
+static void music_save(void){
+    music_update();
     FILE *f=fopen(DATA "/music.cfg","w");
-    if(f){fprintf(f,"%d\n",music_enabled);fclose(f);}
-    log_event("music enabled=%d",music_enabled);
+    if(f){fprintf(f,"%d %d\n",music_enabled,music_volume);fclose(f);}
+    log_event("music enabled=%d volume=%d",music_enabled,music_volume);
 }
+static void music_toggle(void){music_enabled=!music_enabled;music_save();}
 static int valid_id(const char *s) {
     if(strlen(s)!=9) return 0;
     for(int i=0;i<9;i++) if(!((s[i]>='A'&&s[i]<='Z')||(s[i]>='0'&&s[i]<='9'))) return 0;
@@ -212,7 +247,7 @@ static void scan_root(const char *root,int physical){
         seen++;
         if(find_app(ent.d_name)>=0)continue;
         App a={0};memcpy(a.id,ent.d_name,9);a.id[9]=0;
-        if(!get_meta(a.id,root,&a)&&!get_meta(a.id,"ur0:appmeta",&a)&&!get_meta(a.id,"ux0:appmeta",&a)){
+        if(!get_meta(a.id,root,&a)&&!get_meta(a.id,"ur0:appmeta",&a)&&!get_meta(a.id,"ux0:appmeta",&a)&&!(!strncmp(a.id,"NPXS",4)&&get_meta(a.id,"vs0:app",&a))){
             missing++;
             if(!physical){log_event("metadata unreadable id=%s root=%s",a.id,root);continue;}
             char exe[192];SceIoStat st;
@@ -253,7 +288,8 @@ static void scan(void){
     count=0;selected=0;lib_top=0;scroll=0;recent_counter=0;
     scan_database();
     scan_root("ux0:app",1);scan_root("ur0:appmeta",0);scan_root("ux0:appmeta",0);
-    scan_root("vs0:app",1);scan_root("gro0:app",1);scan_root("uma0:app",1);
+    /* Raw vs0 includes internal shell modules without LiveArea icons. */
+    scan_root("gro0:app",1);scan_root("uma0:app",1);
     qsort(apps,count,sizeof apps[0],cmp_app);load_history();
     snprintf(status,sizeof status,"%d installed titles",count);
     log_event("scan complete count=%d",count);
@@ -570,9 +606,21 @@ static void topbar(void){
     char pc[16];snprintf(pc,sizeof pc,"%d%%",battery);text(755,44,.75,LIGHT,pc);
     text(842,44,1,WHITE,clock);
 }
+static void welcome_draw(void){
+    float a=fminf(1.f,welcome_age*1.8f);
+    unsigned tint=C(255,255,255,(int)(255*a));
+    if(welcome_logo){
+        float k=238.f/vita2d_texture_get_width(welcome_logo);
+        vita2d_draw_texture_tint_scale(welcome_logo,52,31,k,k,tint);
+    }else text(55,79,2.0f,tint,"PS4");
+    centered(480,252,1.18f,tint,"Welcome Back to PlayStation");
+    centered(480,291,.85f,tint,"Press the X button to use the controller.");
+    /* PS button is owned by the Vita shell; X/START is reliable in a VPK. */
+    footer_hint(I_CROSS,70,"Continue");
+}
 static void login_draw(void){
-    centered(480,116,1.55,WHITE,"Welcome back");
-    centered(480,160,.98,LIGHT,"Who is using this controller?");
+    centered(480,116,1.30,WHITE,"Select a user");
+    centered(480,160,.93,LIGHT,"Who is using this controller?");
     const char *names[]={"New User","Player","Guest"};
     for(int i=0;i<3;i++){
         float x=236+i*172,y=218;
@@ -642,8 +690,9 @@ static void home_draw(void){
 static void list_draw(void){
     topbar();text(75,104,1.5,WHITE,zone==SETTINGS?"Settings":"Library");
     if(zone==SETTINGS){
-        const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off",music_enabled?"Menu music: On":"Menu music: Off","Refresh installed titles","Diagnostics","Return to home"};
-        for(int i=0;i<6;i++){float y=126+i*55;gradient(75,y,810,47,C(40,116,190,125),C(15,55,120,125));text(92,y+31,.95,WHITE,rows[i]);if(i==setting)outline(75,y,810,47);}
+        char volume[64];snprintf(volume,sizeof volume,"Music volume: %d%%",music_volume);
+        const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off",music_enabled?"System music: On":"System music: Off",volume,"Refresh installed titles","Diagnostics","Return to home"};
+        for(int i=0;i<7;i++){float y=120+i*50;gradient(75,y,810,43,C(40,116,190,125),C(15,55,120,125));text(92,y+28,.92,WHITE,rows[i]);if(i==3){box(550,y+20,260,4,C(180,220,255,100));box(550,y+20,260*music_volume/100.f,4,WHITE);}if(i==setting)outline(75,y,810,43);}
     }else{
         for(int i=0;i<CAT_COUNT;i++){
             float y=145+i*51;box(55,y,225,44,C(18,71,139,185));
@@ -665,7 +714,7 @@ static void list_draw(void){
 }
 static void move_zone(int z){
     if(zone!=z)log_event("zone %d -> %d",zone,z);
-    zone=z;music_update();if(z==LIBRARY){cat_focus=1;rebuild_library();}
+    zone=z;if(z==WELCOME)welcome_age=0;music_update();if(z==LIBRARY){cat_focus=1;rebuild_library();}
 }
 static void launch(void){
     if(selected>=count){move_zone(LIBRARY);return;}
@@ -687,24 +736,36 @@ static void favorite(int ix){
 static int clamp(int x,int n){return x<0?0:x>n?n:x;}
 static void input(unsigned p){
     if(!p)return;
+    if(zone==WELCOME){
+        if(p&(SCE_CTRL_CROSS|SCE_CTRL_START))move_zone(LOGIN);
+        if(p&SCE_CTRL_CIRCLE)running=0;
+        return;
+    }
     if(zone==LOGIN){
         if(p&SCE_CTRL_LEFT)profile=clamp(profile-1,2);
         if(p&SCE_CTRL_RIGHT)profile=clamp(profile+1,2);
         if(p&SCE_CTRL_CROSS)move_zone(HOME);
-        if(p&SCE_CTRL_CIRCLE)running=0;
+        if(p&SCE_CTRL_CIRCLE)move_zone(WELCOME);
         return;
     }
     if(p&SCE_CTRL_START){move_zone(LIBRARY);return;}
     if(p&SCE_CTRL_CIRCLE){if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}move_zone(zone==HOME?LOGIN:HOME);return;}
     if(zone==SETTINGS){
-        if(p&SCE_CTRL_UP)setting=clamp(setting-1,5);
-        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,5);
+        if(p&SCE_CTRL_UP)setting=clamp(setting-1,6);
+        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,6);
+        if(setting==3){
+            int old=music_volume;
+            if(p&SCE_CTRL_LEFT)music_volume=clamp(music_volume-10,100);
+            if(p&SCE_CTRL_RIGHT)music_volume=clamp(music_volume+10,100);
+            if(old!=music_volume)music_save();
+        }
         if(p&SCE_CTRL_CROSS){
             if(setting==0){dynamic_theme=!dynamic_theme;save_theme();}
             else if(setting==1){game_art=!game_art;save_theme();}
             else if(setting==2)music_toggle();
-            else if(setting==3){clear_icons();scan();memset(tile_scale,0,sizeof tile_scale);}
-            else if(setting==4)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");
+            else if(setting==3){music_volume=music_volume>=100?0:music_volume+10;music_save();}
+            else if(setting==4){clear_icons();scan();memset(tile_scale,0,sizeof tile_scale);}
+            else if(setting==5)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");
             else move_zone(HOME);
         }
     }else if(zone==LIBRARY){
@@ -750,15 +811,16 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.07 boot; OGG menu music; extended filesystem access");flush_log();
+    log_event("VitaOrbis 00.08 boot; OGG welcome and menu music; extended filesystem access");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
     vita2d_set_vblank_wait(1);
     font=vita2d_load_default_pgf();if(!font){log_event("font load failed");vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
+    welcome_logo=vita2d_load_PNG_file("app0:/ui/welcome_logo.png");
     scan();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    music_start();int last_music=-1;
+    music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
     unsigned frames=0,slow=0;last_flush=prev;
@@ -775,7 +837,7 @@ int main(void){
         if(buttons==last && buttons){repeat++;if(repeat>=20&&(repeat-20)%6==0)press|=buttons&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT|SCE_CTRL_UP|SCE_CTRL_DOWN);}
         else repeat=0;
         last=buttons;input(press);if(!running)break;
-        int ms=atomic_load(&music_state);if(ms!=last_music){log_event("music state=%d rc=%08X",ms,(unsigned)atomic_load(&music_rc));last_music=ms;}
+        int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
         update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt/3.f;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
@@ -784,9 +846,9 @@ int main(void){
             gradient(0,0,960,544,C(3,15,48,145),C(3,15,48,120));
             if(dynamic_theme)ribbon(scene_time,1,0,.36f);
         }
-        if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
+        if(zone==WELCOME){welcome_age+=dt;welcome_draw();}else if(zone==LOGIN)login_draw();else if(zone==LIBRARY||zone==SETTINGS)list_draw();else home_draw();
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}
-        if(status_frames>0){status_frames--;if(zone!=LOGIN){box(65,454,830,34,C(4,26,72,185));text(77,478,.76,LIGHT,status);}}
+        if(status_frames>0){status_frames--;if(zone!=LOGIN&&zone!=WELCOME){box(65,454,830,34,C(4,26,72,185));text(77,478,.76,LIGHT,status);}}
         vita2d_end_drawing();
         uint64_t work=ticks()-start;vita2d_swap_buffers();
         uint64_t frame=ticks()-start;frames++;frame_total+=frame;work_total+=work;
@@ -800,5 +862,5 @@ int main(void){
     }
     music_shutdown();
     log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
-    clear_icons();vita2d_free_pgf(font);vita2d_fini();return 0;
+    clear_icons();if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
 }
