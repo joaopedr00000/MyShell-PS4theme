@@ -7,7 +7,7 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 set(CMAKE_C_STANDARD 11)
 set(VITA_APP_NAME "VitaOrbis")
 set(VITA_TITLEID "ORBS00001")
-set(VITA_VERSION "00.25")
+set(VITA_VERSION "00.26")
 add_executable(orbis src/main.c)
 target_compile_options(orbis PRIVATE -O2 -Wall -Wextra)
 target_link_libraries(orbis vita2d freetype png jpeg z m

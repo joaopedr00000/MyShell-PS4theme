@@ -1,6 +1,6 @@
 #pragma once
 /* Offline browser/store; camera only while Playroom is visible. */
-static int browser_tab,browser_page[3],browser_focus;
+#include "browser.h"
 static int cam_device=0,cam_effect,cam_opened,cam_rc;
 static SceUID cam_mem=-1,cam_thread=-1;
 static unsigned char *cam_base;
@@ -50,9 +50,7 @@ static void offline_poll(void){
 }
 static void offline_shutdown(void){camera_close();}
 static void store_rebuild(void){store_count=0;system_pos=0;for(int i=0;i<count;i++)if(!store_filter||(store_filter==3?apps[i].homebrew:apps[i].kind==store_filter))store_items[store_count++]=i;}
-static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=0;store_rebuild();}else if(k==SYS_BROWSER){browser_tab=browser_focus=0;memset(browser_page,0,sizeof browser_page);}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
-static const char *browser_titles[]={"Start Page","VitaOrbis","Help"};
-static const char *browser_urls[]={"local://start","local://vitaorbis","local://help"};
+static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=0;store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 static void offline_draw(void){
     if(system_page==SYS_STORE){
         page_title("PlayStation Store");page_footer();text(740,57,.75,LIGHT,"Offline catalog");
@@ -65,15 +63,7 @@ static void offline_draw(void){
             text(x+110,y+30,.65,WHITE,name);text(x+110,y+70,.58,LIGHT,"Installed");if(store_focus&&i==system_pos)outline(x,y,224,108);
         }if(!store_count)text(270,150,.85,LIGHT,"No titles in this category.");return;
     }
-    if(system_page==SYS_BROWSER){
-        int p=browser_page[browser_tab];page_title("Internet Browser");box(0,74,960,470,C(240,243,247,255));
-        for(int i=0;i<3;i++){float x=30+i*295;box(x,78,290,34,i==browser_tab?C(215,223,235,255):C(178,193,214,255));text(x+12,101,.77,C(25,46,77,255),browser_titles[browser_page[i]]);}
-        box(28,119,904,42,C(255,255,255,255));text(42,146,.86,C(34,58,89,255),browser_urls[p]);
-        text(52,209,1.22,C(24,45,75,255),browser_titles[p]);
-        text(52,254,.9,C(37,59,89,255),p==0?"Offline browser":p==1?"VitaOrbis local start page":"Local pages only - no internet access");
-        for(int j=0;j<3;j++){float y=290+j*47;box(52,y,440,41,C(219,229,242,255));text(68,y+26,.84,C(30,56,95,255),browser_titles[j]);if(browser_focus==j)outline(52,y,440,41);}
-        text(52,510,.72,C(34,58,89,255),"L/R: Tabs   X: Open   Circle: Back");return;
-    }
+    if(system_page==SYS_BROWSER){browser_draw();return;}
     box(0,0,960,544,C(0,0,0,255));if(cam_tex)fit_art(cam_tex,0,0,960,544,1);
     else {char b[80];snprintf(b,sizeof b,"Camera: %08X",(unsigned)cam_rc);centered(480,266,1,WHITE,b);}
     if(loading_tex[cam_symbol%4])fit_art(loading_tex[cam_symbol%4],cam_x-35,cam_y-35,70,70,0);else ui_icon(19,cam_x-35,cam_y-35,70);
@@ -81,12 +71,13 @@ static void offline_draw(void){
     gradient(0,470,960,74,C(0,0,0,0),C(0,0,0,220));centered(480,520,.77,WHITE,"L/R: Camera   X: Symbol   Triangle: Effect   Circle: Back");
 }
 static void offline_input(unsigned p){
+    if(system_page==SYS_BROWSER){browser_input(p);return;}
     if(p&SCE_CTRL_CIRCLE){if(system_page==SYS_PLAYROOM)camera_close();move_zone(HOME);return;}
     if(system_page==SYS_STORE){if(!store_focus){int old=store_filter;if(p&SCE_CTRL_UP&&store_filter>0)store_filter--;if(p&SCE_CTRL_DOWN&&store_filter<3)store_filter++;if(old!=store_filter)store_rebuild();if(store_count&&(p&(SCE_CTRL_RIGHT|SCE_CTRL_CROSS)))store_focus=1;}else{
         if(p&SCE_CTRL_LEFT){if(system_pos%3==0){store_focus=0;return;}system_pos--;}
         if((p&SCE_CTRL_RIGHT)&&system_pos+1<store_count)system_pos++;if((p&SCE_CTRL_UP)&&system_pos>=3)system_pos-=3;if((p&SCE_CTRL_DOWN)&&system_pos+3<store_count)system_pos+=3;
         if((p&SCE_CTRL_CROSS)&&store_count){option_app=store_items[system_pos];info_parent=SYSTEM_PAGE;info_scroll=0;move_zone(INFO_PAGE);}
-    }}else if(system_page==SYS_BROWSER){if(p&SCE_CTRL_LTRIGGER)browser_tab=(browser_tab+2)%3;if(p&SCE_CTRL_RTRIGGER)browser_tab=(browser_tab+1)%3;if(p&SCE_CTRL_UP)browser_focus=(browser_focus+2)%3;if(p&SCE_CTRL_DOWN)browser_focus=(browser_focus+1)%3;if(p&SCE_CTRL_CROSS)browser_page[browser_tab]=browser_focus;}
+    }}
     else {if(p&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){camera_close();cam_device=1-cam_device;camera_open();}if(p&SCE_CTRL_TRIANGLE){cam_effect=(cam_effect+1)%4;if(cam_opened)sceCameraSetEffect(cam_device,cam_effect);}if(p&SCE_CTRL_CROSS)cam_symbol++;
         if(p&SCE_CTRL_LEFT&&cam_x>50)cam_x-=20;if(p&SCE_CTRL_RIGHT&&cam_x<910)cam_x+=20;if(p&SCE_CTRL_UP&&cam_y>80)cam_y-=20;if(p&SCE_CTRL_DOWN&&cam_y<440)cam_y+=20;}
 }
