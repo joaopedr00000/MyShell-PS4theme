@@ -4,6 +4,18 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Capture Gallery","Galeria de capturas","Galería de capturas","Galerie des captures","Galleria catture","Aufnahmegalerie"},
+{"Screenshots","Capturas de tela","Capturas de pantalla","Captures d’écran","Istantanee","Screenshots"},
+{"Camera","Câmera","Cámara","Appareil photo","Fotocamera","Kamera"},
+{"Video Clips","Clipes de vídeo","Videoclips","Clips vidéo","Clip video","Videoclips"},
+{"Photos","Fotos","Fotos","Photos","Foto","Fotos"},
+{"Please wait...","Aguarde...","Espera...","Veuillez patienter...","Attendi...","Bitte warten..."},
+{"No media found","Nenhuma mídia encontrada","No hay archivos multimedia","Aucun média trouvé","Nessun contenuto multimediale","Keine Medien gefunden"},
+{"Image not supported","Imagem não suportada","Imagen no compatible","Image non prise en charge","Immagine non supportata","Bild nicht unterstützt"},
+{"Play","Reproduzir","Reproducir","Lire","Riproduci","Wiedergabe"},
+{"Pause","Pausar","Pausar","Pause","Pausa","Pause"},
+{"Playback ended or unsupported video","Reprodução encerrada ou vídeo incompatível","Reproducción finalizada o vídeo incompatible","Lecture terminée ou vidéo incompatible","Riproduzione terminata o video non supportato","Wiedergabe beendet oder Video nicht unterstützt"},
+
 {"Limit Number of Content Items on Home Screen","Limitar itens na tela inicial","Limitar elementos de la pantalla de inicio","Limiter les éléments sur l’écran d’accueil","Limita elementi nella schermata iniziale","Anzahl der Inhalte im Home-Bildschirm begrenzen"},
 {"Classify as game","Classificar como jogo","Clasificar como juego","Classer comme jeu","Classifica come gioco","Als Spiel einstufen"},
 {"Classify as application","Classificar como aplicativo","Clasificar como aplicación","Classer comme application","Classifica come applicazione","Als Anwendung einstufen"},
