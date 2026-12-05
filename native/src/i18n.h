@@ -4,6 +4,11 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Communities","Comunidades","Comunidades","Communautés","Community","Communitys"},
+{"Events","Eventos","Eventos","Événements","Eventi","Events"},
+{"Party","Grupo de voz","Grupo de voz","Party","Party","Party"},
+{"Cosmetic icon only; subscription not verified.","Ícone cosmético; assinatura não verificada.","Icono cosmético; suscripción no verificada.","Icône décorative ; abonnement non vérifié.","Icona decorativa; abbonamento non verificato.","Kosmetisches Symbol; Abonnement nicht geprüft."},
+
 {"To the Left End","Ao início da fila","Al extremo izquierdo","Tout à gauche","All’estrema sinistra","Zum linken Ende"},
 {"To the Right End","Ao fim da fila","Al extremo derecho","Tout à droite","All’estrema destra","Zum rechten Ende"},
 {"Sound and Screen","Som e tela","Sonido y pantalla","Son et écran","Audio e schermo","Sound und Bildschirm"},
