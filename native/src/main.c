@@ -1638,8 +1638,8 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.27 boot; event-driven AV diagnostics and expanded offline web");flush_log();
-    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.27\n",v);fclose(v);}}
+    log_event("VitaOrbis 00.28 boot; static PlayStation homepage");flush_log();
+    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.28\n",v);fclose(v);}}
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
