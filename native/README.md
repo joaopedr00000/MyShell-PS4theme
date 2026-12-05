@@ -94,3 +94,7 @@ Original supplied PS4 reference inspected at 488–516 s: Capture Gallery tile, 
 
 ## Alpha 00.22 — gallery fix
 Hardware session-2.log: gallery indexed 30; five AV init values 0x815785E0, 0x815510C0, 0x81561160, 0x81561200, 0x815612A0. Signed comparison rejected pointer-like handles before AddSource. Explicit validity flag accepts positive handle or aligned negative pointer in mapped user memory, rejects unmapped error values; all lifecycle checks use flag, AV module loaded once, close logged, launcher textures released before decoder allocation. Log AddSource status and first video frame. Full photo request completion tracked. Corrected private gallery raster crop from original 1920x1080 frame; no change to other media. Actual playback still needs hardware validation.
+
+
+## Alpha 00.23 — PS4-style ordering
+System SQLite (SceSqlite) reads app.db read-only, allocator setup, no external SQLite package. Last launch and first install keys 1281097414 and 2722548093 (cross-checked with https://github.com/fthdgn-gh/pocket-shelf/blob/main/core/src/library/played.rs). Latest system/local launch first, legacy local order fallback, install date for unplayed, title/ID ties; 15 titles, Gallery and Library separate. Legacy history migration adds UTC local launch timestamp. Library sort: A-Z/Z-A, Recently used, Install date; Square or Up on first grid row, X applies and persists, Circle closes. Unknown dates last, no guessed timestamps. No database mutation. Runtime system SQLite and date availability require hardware test. Previous gallery fix unchanged.

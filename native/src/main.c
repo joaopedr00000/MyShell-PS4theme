@@ -33,9 +33,20 @@
 #include <psp2/net/http.h>
 #include <psp2/libssl.h>
 #include <psp2/np/mgr.h>
-#ifdef HAVE_SQLITE3
-#include <sqlite3.h>
-#endif
+typedef struct sqlite3 sqlite3;
+typedef struct sqlite3_stmt sqlite3_stmt;
+typedef struct {void *(*xMalloc)(int);void *(*xRealloc)(void*,int);void (*xFree)(void*);} OrbisSqliteMalloc;
+extern int sceSqliteConfigMallocMethods(OrbisSqliteMalloc *);
+extern int sqlite3_open_v2(const char *,sqlite3 **,int,const char *);
+extern int sqlite3_prepare_v2(sqlite3 *,const char *,int,sqlite3_stmt **,const char **);
+extern int sqlite3_step(sqlite3_stmt *);
+extern const unsigned char *sqlite3_column_text(sqlite3_stmt *,int);
+extern int sqlite3_finalize(sqlite3_stmt *);
+extern int sqlite3_close(sqlite3 *);
+extern const char *sqlite3_errmsg(sqlite3 *);
+#define SQLITE_OK 0
+#define SQLITE_ROW 100
+#define SQLITE_OPEN_READONLY 1
 
 #define ID "ORBS00001"
 #define DATA "ux0:/data/VitaOrbis"
@@ -45,10 +56,12 @@
 #define LIGHT C(188,220,247,255)
 #include "i18n.h"
 
-typedef struct { char id[10], name[128], category[12], content_id[64]; int kind, favorite, homebrew, override; unsigned recent; } App;
+typedef struct { char id[10], name[128], category[12], content_id[64]; int kind, favorite, homebrew, override; unsigned recent; uint64_t launched,installed,local_launch; } App;
 enum { ALL, GAMES, APPLICATIONS, HOMEBREW, RECENT, FAVORITES, CAT_COUNT };
 static const char *cats[]={"All","Games","Applications","Homebrew","Recent","Favorites"};
 static int cat=ALL, lib_pos, lib_count, lib_items[MAX_APPS], cat_focus=1;
+static int lib_sort,sort_open,sort_choice;
+static const char *sort_names[]={"Name: A-Z","Name: Z-A","Recently used","Install date"};
 static unsigned recent_counter;
 static FILE *log_file;
 static uint64_t last_flush;
@@ -284,7 +297,7 @@ static int read_sfo(const char *path,const char *field,char *out,size_t cap) {
 static int cmp_app(const void *a,const void *b){return strcmp(((const App*)a)->name,((const App*)b)->name);}
 static void save_history(void){
     FILE *f=fopen(DATA "/library.tmp","w");if(!f){log_event("history write failed errno=%d",errno);return;}
-    for(int i=0;i<count;i++)if(apps[i].favorite||apps[i].recent)fprintf(f,"%s %d %u\n",apps[i].id,apps[i].favorite,apps[i].recent);
+    for(int i=0;i<count;i++)if(apps[i].favorite||apps[i].recent||apps[i].local_launch)fprintf(f,"%s %d %u %llu\n",apps[i].id,apps[i].favorite,apps[i].recent,(unsigned long long)apps[i].local_launch);
     if(fclose(f)==0){
         if(sceIoRename(DATA "/library.tmp",DATA "/library.txt")<0){
             sceIoRemove(DATA "/library.txt");sceIoRename(DATA "/library.tmp",DATA "/library.txt");
@@ -293,9 +306,9 @@ static void save_history(void){
 }
 static void load_history(void){
     FILE *f=fopen(DATA "/library.txt","r");if(!f)return;
-    char id[10];int fav;unsigned rec;
-    while(fscanf(f,"%9s %d %u",id,&fav,&rec)==3)
-        for(int i=0;i<count;i++)if(!strcmp(id,apps[i].id)){apps[i].favorite=!!fav;apps[i].recent=rec;if(rec>recent_counter)recent_counter=rec;break;}
+    char line[128],id[10];int fav;unsigned rec;unsigned long long ts;
+    while(fgets(line,sizeof line,f)){ts=0;if(sscanf(line,"%9s %d %u %llu",id,&fav,&rec,&ts)<3)continue;
+        for(int i=0;i<count;i++)if(!strcmp(id,apps[i].id)){apps[i].favorite=!!fav;apps[i].recent=rec;apps[i].local_launch=ts;if(rec>recent_counter)recent_counter=rec;break;}}
     fclose(f);
 }
 static int classify(const App *a){
@@ -304,12 +317,28 @@ static int classify(const App *a){
     return HOMEBREW; /* unknown: do not guess game vs utility */
 }
 static int is_homebrew(const App *a){return strncmp(a->id,"NPXS",4)&&strncmp(a->id,"PCS",3);}
+static uint64_t date_key(const char *v){
+    int y,m,d,h,mi,se,n=0;if(!v||sscanf(v,"%4d-%2d-%2d %2d:%2d:%2d%n",&y,&m,&d,&h,&mi,&se,&n)!=6||n!=19)return 0;
+    if(y<2011||y>2099||m<1||m>12||d<1||d>31||h<0||h>23||mi<0||mi>59||se<0||se>60)return 0;
+    if(v[n]&&v[n]!='.')return 0;
+    return (((((uint64_t)y*100+m)*100+d)*100+h)*100+mi)*100+se;
+}
+static uint64_t local_date_now(void){time_t t=time(NULL);struct tm *u=gmtime(&t);char buf[32];if(!u||!strftime(buf,sizeof buf,"%Y-%m-%d %H:%M:%S",u))return 0;return date_key(buf);}
+static uint64_t last_used(const App *a){return a->launched>a->local_launch?a->launched:a->local_launch;}
+static int name_order(const App *a,const App *b){int v=strcasecmp(a->name,b->name);return v?v:strcmp(a->id,b->id);}
+static int recent_order(const App *a,const App *b){
+    uint64_t x=last_used(a),y=last_used(b);
+    if(x!=y)return x>y?-1:1;
+    if(a->recent!=b->recent)return a->recent>b->recent?-1:1;
+    if(a->installed!=b->installed)return a->installed>b->installed?-1:1;
+    return name_order(a,b);
+}
 static void home_rebuild(void){
     int keep=selected;home_count=count;
     for(int i=0;i<count;i++)home_items[i]=i;
     for(int i=1;i<count;i++){
         int v=home_items[i],j=i;
-        while(j>0&&apps[home_items[j-1]].recent<apps[v].recent){home_items[j]=home_items[j-1];j--;}
+        while(j>0&&recent_order(&apps[v],&apps[home_items[j-1]])<0){home_items[j]=home_items[j-1];j--;}
         home_items[j]=v;
     }
     if(home_limit&&home_count>15)home_count=15;
@@ -324,7 +353,7 @@ static void home_rebuild(void){
 static void home_sync(void){selected=home_pos<home_count?home_items[home_pos]:count;}
 static void home_config(int save){
     FILE *f=fopen(DATA "/home.cfg",save?"w":"r");if(!f)return;
-    if(save)fprintf(f,"%d\n",home_limit);else {int n;if(fscanf(f,"%d",&n)==1)home_limit=!!n;}fclose(f);
+    if(save)fprintf(f,"%d %d\n",home_limit,lib_sort);else {int n,k=0;if(fscanf(f,"%d %d",&n,&k)>=1){home_limit=!!n;if(k>=0&&k<4)lib_sort=k;}}fclose(f);
 }
 static void type_overrides(int save){
     FILE *f=fopen(DATA "/classification.txt",save?"w":"r");if(!f)return;
@@ -370,8 +399,21 @@ static void scan_root(const char *root,int physical){
     }
     sceIoDclose(d);log_event("scan root=%s candidates=%d added=%d metadata_missing=%d",root,seen,added,missing);
 }
-#ifdef HAVE_SQLITE3
+static int sqlite_ready;
+static void *orbis_sql_malloc(int n){return n>0?malloc((size_t)n):NULL;}
+static void *orbis_sql_realloc(void *p,int n){return realloc(p,n>0?(size_t)n:0);}
+static void orbis_sql_free(void *p){free(p);}
+static int system_sqlite_ready(void){
+    if(sqlite_ready)return 1;
+    int rc=sceSysmoduleLoadModule(SCE_SYSMODULE_SQLITE);
+    if(rc<0&&sceSysmoduleIsLoaded(SCE_SYSMODULE_SQLITE)!=0){log_event("system sqlite module rc=%08X",(unsigned)rc);return 0;}
+    static OrbisSqliteMalloc methods={orbis_sql_malloc,orbis_sql_realloc,orbis_sql_free};
+    rc=sceSqliteConfigMallocMethods(&methods);
+    log_event("system sqlite allocator rc=%08X",(unsigned)rc);
+    if(rc!=0)return 0;sqlite_ready=1;return 1;
+}
 static void scan_database(void){
+    if(!system_sqlite_ready())return;
     sqlite3 *db=NULL;sqlite3_stmt *q=NULL;
     int rc=sqlite3_open_v2("ur0:shell/db/app.db",&db,SQLITE_OPEN_READONLY,NULL);
     if(rc!=SQLITE_OK){log_event("app.db open rc=%d",rc);if(db)sqlite3_close(db);return;}
@@ -391,30 +433,52 @@ static void scan_database(void){
     log_event("app.db added=%d step_rc=%d",added,rc);
     sqlite3_finalize(q);sqlite3_close(db);
 }
-#else
-static void scan_database(void){log_event("app.db optional sqlite library unavailable; filesystem fallback");}
-#endif
+/* Read-only system dates. Keys cross-checked against Pocket Shelf. */
+static void scan_system_dates(void){
+    if(!system_sqlite_ready())return;
+    sqlite3 *db=NULL;sqlite3_stmt *q=NULL;
+    int rc=sqlite3_open_v2("ur0:shell/db/app.db",&db,SQLITE_OPEN_READONLY,NULL);
+    if(rc!=SQLITE_OK){log_event("system dates open rc=%d",rc);if(db)sqlite3_close(db);return;}
+    rc=sqlite3_prepare_v2(db,"SELECT titleId,key,val FROM tbl_appinfo WHERE key IN (1281097414,2722548093)",-1,&q,NULL);
+    if(rc!=SQLITE_OK){log_event("system dates query rc=%d",rc);sqlite3_close(db);return;}
+    int launches=0,installs=0;
+    while((rc=sqlite3_step(q))==SQLITE_ROW){
+        const char *id=(const char*)sqlite3_column_text(q,0),*key=(const char*)sqlite3_column_text(q,1),*val=(const char*)sqlite3_column_text(q,2);
+        if(!id||!key||!val)continue;int i=find_app(id);uint64_t d=date_key(val);if(i<0||!d)continue;
+        if(!strcmp(key,"1281097414")){if(!apps[i].launched)launches++;if(d>apps[i].launched)apps[i].launched=d;}
+        else if(!strcmp(key,"2722548093")){if(!apps[i].installed)installs++;if(d>apps[i].installed)apps[i].installed=d;}
+    }
+    sqlite3_finalize(q);sqlite3_close(db);
+    log_event("system dates launches=%d installs=%d step_rc=%d",launches,installs,rc);
+}
 static void scan(void){
     count=0;selected=-1;lib_top=0;scroll=0;recent_counter=0;
     scan_database();
     scan_root("ux0:app",1);scan_root("ur0:appmeta",0);scan_root("ux0:appmeta",0);
     /* Raw vs0 includes internal shell modules without LiveArea icons. */
     scan_root("gro0:app",1);scan_root("uma0:app",1);
-    qsort(apps,count,sizeof apps[0],cmp_app);load_history();classify_catalog();type_overrides(0);home_rebuild();
+    qsort(apps,count,sizeof apps[0],cmp_app);load_history();scan_system_dates();classify_catalog();type_overrides(0);home_rebuild();
     snprintf(status,sizeof status,"%d installed titles",count);
     log_event("scan complete count=%d",count);
 }
 static int matches(int i){
-    return cat==ALL||(cat==RECENT&&apps[i].recent)||(cat==FAVORITES&&apps[i].favorite)||(cat==HOMEBREW?apps[i].homebrew:apps[i].kind==cat);
+    return cat==ALL||(cat==RECENT&&(apps[i].recent||last_used(&apps[i])))||(cat==FAVORITES&&apps[i].favorite)||(cat==HOMEBREW?apps[i].homebrew:apps[i].kind==cat);
 }
 static void rebuild_library(void){
     lib_count=0;
     for(int i=0;i<count;i++)if(matches(i))lib_items[lib_count++]=i;
-    if(cat==RECENT)for(int i=1;i<lib_count;i++){
-        int x=lib_items[i],j=i;while(j>0&&apps[lib_items[j-1]].recent<apps[x].recent){lib_items[j]=lib_items[j-1];j--;}lib_items[j]=x;
+    for(int i=1;i<lib_count;i++){
+        int x=lib_items[i],j=i;
+        while(j>0){
+            const App *a=&apps[x],*b=&apps[lib_items[j-1]];int cmp;
+            if(lib_sort==2)cmp=recent_order(a,b);
+            else if(lib_sort==3&&a->installed!=b->installed)cmp=a->installed>b->installed?-1:1;
+            else cmp=lib_sort==1?-name_order(a,b):name_order(a,b);
+            if(cmp>=0)break;lib_items[j]=lib_items[j-1];j--;
+        }lib_items[j]=x;
     }
     lib_pos=0;lib_top=0;lib_scroll=0;
-    log_event("library category=%s count=%d",tr(cats[cat]),lib_count);
+    log_event("library category=%s count=%d sort=%d",tr(cats[cat]),lib_count,lib_sort);
 }
 
 #define CACHE 24
@@ -1346,7 +1410,8 @@ static void list_draw(void){
             if(i==cat){box(44,y,188,42,C(20,85,167,120));if(cat_focus)outline(44,y,188,42);else box(44,y,3,42,WHITE);}
             glyph(category_icons[i],55,y+10,23,WHITE);text(90,y+27,.82,WHITE,cats[i]);
         }
-        char heading[80];snprintf(heading,sizeof heading,"%s  (%d)",cats[cat],lib_count);text(260,105,.85,LIGHT,heading);
+        char heading[80];snprintf(heading,sizeof heading,"%s  (%d)",tr(cats[cat]),lib_count);text(260,105,.85,LIGHT,heading);
+        const char *sortlabel=tr(sort_names[lib_sort]);float sw=vita2d_pgf_text_width(font,.72f,sortlabel);text(924-sw-20,105,.72f,WHITE,sortlabel);text(910,105,.66f,LIGHT,"v");
         vita2d_set_clip_rectangle(250,120,960,510);vita2d_enable_clipping();
         int first=(int)(lib_scroll/LIB_STEP);if(first<0)first=0;
         for(int i=first*LIB_COLS;i<lib_count&&i<(first+LIB_ROWS+1)*LIB_COLS;i++){
@@ -1367,6 +1432,15 @@ static void list_draw(void){
         if(!lib_count)text(265,190,1,WHITE,"No titles in this category.");
         if(lib_count>LIB_ROWS*LIB_COLS){float rows=(lib_count+LIB_COLS-1)/LIB_COLS,thumb=380*LIB_ROWS/rows;
             box(948,124,2,380,C(190,220,255,55));box(948,124+lib_scroll/LIB_STEP/rows*380,2,thumb,C(220,240,255,190));}
+        if(sort_open){
+            box(0,0,960,544,C(0,10,38,84));
+            gradient(642,78,292,194,C(9,35,80,250),C(3,17,47,250));
+            text(655,100,.75f,LIGHT,"Sort by");
+            for(int i=0;i<4;i++){float yy=110+i*38;
+                if(i==sort_choice){box(650,yy,276,35,C(42,112,207,100));outline(650,yy,276,35);}
+                text(663,yy+24,.76f,WHITE,sort_names[i]);
+            }
+        }
     }
 }
 static void draw_options(void){
@@ -1396,6 +1470,7 @@ static void move_zone(int z){
     if(z==SETTINGS_SUB){settings_item=0;sub_focus=0;settings_age=0;}
     if(z==SETTINGS&&zone!=SETTINGS_SUB){setting=0;settings_focus=0;}
     if(z==HOME||z==FUNCTIONS)home_sync();
+    if(z!=LIBRARY)sort_open=0;
     zone=z;option_open=0;if(z==WELCOME)welcome_age=8.2f;if(z==POWER_MENU)power_pos=0;music_update();if(z==LIBRARY&&page_from!=INFO_PAGE){cat_focus=1;rebuild_library();}
 }
 static void launch(void){
@@ -1413,7 +1488,7 @@ static void launch_now(void){
     if(rc<0){music_update();home_sync();}
     log_event("launch result id=%s rc=%08X",apps[selected].id,(unsigned)rc);flush_log();
     if(rc<0)snprintf(status,sizeof status,"Launch failed: %08X",(unsigned)rc);
-    else {apps[selected].recent=++recent_counter;save_history();running=0;}
+    else {apps[selected].recent=++recent_counter;apps[selected].local_launch=local_date_now();save_history();running=0;}
 }
 static void favorite(int ix){
     if(ix<0||ix>=count)return;
@@ -1425,6 +1500,8 @@ static int clamp(int x,int n){return x<0?0:x>n?n:x;}
 static void input(unsigned p){
     if(!p||launch_pending>=0)return;
     if(zone==GALLERY||zone==PHOTO_VIEW||zone==VIDEO_VIEW){gallery_input(p);return;}
+    if(zone==LIBRARY&&sort_open){if(p&(SCE_CTRL_CIRCLE|SCE_CTRL_SQUARE)){sort_open=0;return;}if(p&SCE_CTRL_UP)sort_choice=clamp(sort_choice-1,3);if(p&SCE_CTRL_DOWN)sort_choice=clamp(sort_choice+1,3);if(p&SCE_CTRL_CROSS){lib_sort=sort_choice;sort_open=0;home_config(1);rebuild_library();}return;}
+    if(zone==LIBRARY&&!option_open&&((p&SCE_CTRL_SQUARE)||(!cat_focus&&lib_pos<LIB_COLS&&(p&SCE_CTRL_UP)))){sort_choice=lib_sort;sort_open=1;return;}
     if(option_open){
         if(p&(SCE_CTRL_CIRCLE|SCE_CTRL_TRIANGLE|SCE_CTRL_SELECT)){option_open=0;return;}
         if(p&SCE_CTRL_UP)option_pos=clamp(option_pos-1,6);
@@ -1529,7 +1606,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.22 boot; gallery icon and opaque AV handle fix");flush_log();
+    log_event("VitaOrbis 00.23 boot; system launch dates and PS4 Library sorting");flush_log();
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));

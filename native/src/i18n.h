@@ -4,6 +4,12 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Name: A-Z","Nome: A-Z","Nombre: A-Z","Nom : A-Z","Nome: A-Z","Name: A-Z"},
+{"Name: Z-A","Nome: Z-A","Nombre: Z-A","Nom : Z-A","Nome: Z-A","Name: Z-A"},
+{"Recently used","Usados recentemente","Usados recientemente","Utilisés récemment","Usati di recente","Zuletzt verwendet"},
+{"Install date","Data de instalação","Fecha de instalación","Date d’installation","Data di installazione","Installationsdatum"},
+{"Sort by","Ordenar por","Ordenar por","Trier par","Ordina per","Sortieren nach"},
+
 {"Capture Gallery","Galeria de capturas","Galería de capturas","Galerie des captures","Galleria catture","Aufnahmegalerie"},
 {"Screenshots","Capturas de tela","Capturas de pantalla","Captures d’écran","Istantanee","Screenshots"},
 {"Camera","Câmera","Cámara","Appareil photo","Fotocamera","Kamera"},
