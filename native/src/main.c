@@ -25,6 +25,11 @@
 #include <png.h>
 #include <jpeglib.h>
 #include <setjmp.h>
+#include <psp2/sysmodule.h>
+#include <psp2/net/net.h>
+#include <psp2/net/http.h>
+#include <psp2/libssl.h>
+#include <psp2/np/mgr.h>
 #ifdef HAVE_SQLITE3
 #include <sqlite3.h>
 #endif
@@ -53,13 +58,23 @@ static void log_event(const char *fmt,...){
 }
 static void flush_log(void){if(log_file)fflush(log_file);}
 static App apps[MAX_APPS];
-static int count, selected, function, profile, running=1;
+static int count, selected, function, profile=1, running=1;
 enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME };
 static int zone=WELCOME, setting=0, lib_top;
-static vita2d_texture *welcome_logo;
+static vita2d_texture *welcome_logo,*avatar_tex;
+static char player_name[17]="Player";
+static int avatar_auto=1;
+static SceUID avatar_thread=-1;
+static atomic_int avatar_result,avatar_cancel;
+static unsigned char avatar_rgba[128*128*4];
+static char avatar_name[17];
 static float welcome_age;
 static int music_enabled=1, music_volume=100, sfx_enabled=1;
-static atomic_int sfx_event,sfx_on;
+static atomic_int sfx_event,sfx_on,sfx_level;
+static int sfx_volume=80;
+#define FX_COUNT 10
+static struct {short *pcm;size_t frames;} fx[FX_COUNT+1];
+static int fx_loaded;
 static atomic_int music_active, music_stop, music_state, music_rc, music_level, music_track;
 static SceUID music_thread=-1;
 static vita2d_pgf *font;
@@ -75,6 +90,22 @@ static int status_frames=0;
 static uint16_t u16(const unsigned char *p) { return p[0]|((uint16_t)p[1]<<8); }
 static uint32_t u32(const unsigned char *p) { return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
 
+static void load_effects(void){
+    size_t total=0;
+    for(int i=1;i<=FX_COUNT;i++){
+        char path[100];snprintf(path,sizeof path,"app0:/audio/sfx/%02d.pcm",i);
+        FILE *f=fopen(path,"rb");if(!f)continue;
+        if(fseek(f,0,SEEK_END)){fclose(f);continue;}
+        long n=ftell(f);rewind(f);
+        if(n<=0||n>384000||(n&1)||total+(size_t)n>1800000){fclose(f);continue;}
+        short *p=malloc(n);
+        if(p&&fread(p,1,n,f)==(size_t)n){fx[i].pcm=p;fx[i].frames=n/2;total+=n;fx_loaded++;}
+        else free(p);
+        fclose(f);
+    }
+    log_event("sfx bank loaded=%d bytes=%lu",fx_loaded,(unsigned long)total);
+}
+static void free_effects(void){for(int i=1;i<=FX_COUNT;i++){free(fx[i].pcm);fx[i].pcm=NULL;fx[i].frames=0;}}
 /* One streaming decoder and one output port, owned solely by this worker.
  * 0 = paused, 1 = welcome/login, 2 = home. No whole-track PCM allocation. */
 static int music_worker(SceSize args,void *arg){
@@ -139,17 +170,22 @@ static int music_worker(SceSize args,void *arg){
         for(int i=0;i<1024;i++){
             float gain=level*.01f*(fade<15360?fade++/15360.f:1.f);
             int beep=0;
-            if(effect){
-                int len=effect==1?3600:effect==2?7800:6000;
-                float t=pos/48000.f;
-                float env=fminf(1.f,pos/240.f)*fmaxf(0.f,1.f-pos/(float)len);
-                float f1=effect==1?740.f:effect==2?660.f:520.f;
-                float f2=effect==1?1110.f:effect==2?990.f:390.f;
-                beep=(int)(env*env*3900.f*(.72f*sinf(6.2831853f*f1*t)+.28f*sinf(6.2831853f*f2*t)));
+            if(effect>0&&effect<=FX_COUNT&&fx[effect].pcm){
+                if((size_t)pos<fx[effect].frames){
+                    /* Restart on a new event, but apply 2 ms attack and release. */
+                    size_t remain=fx[effect].frames-(size_t)pos;
+                    float env=fminf(1.f,fminf((pos+1)/96.f,remain/96.f));
+                    beep=(int)(fx[effect].pcm[pos++]*env*(atomic_load(&sfx_level)*.008f));
+                }else effect=0;
+            }else if(effect){
+                /* Public builds without the private sound bank retain a cue. */
+                int len=3600;
+                float t=pos/48000.f,env=fmaxf(0.f,1.f-pos/(float)len)*fminf(1.f,pos/240.f);
+                beep=(int)(env*env*3200.f*sinf(6.2831853f*740.f*t)*atomic_load(&sfx_level)*.01f);
                 if(++pos>=len)effect=0;
             }
             for(int ch=0;ch<2;ch++){
-                int v=(int)(pcm[2*i+ch]*gain)+beep;
+                int v=(int)(pcm[2*i+ch]*gain*(effect?.78f:1.f))+beep;
                 pcm[2*i+ch]=(short)(v>32767?32767:v<-32768?-32768:v);
             }
         }
@@ -165,11 +201,12 @@ done:
 static void music_update(void){
     atomic_store(&music_level,music_enabled?music_volume:0);
     atomic_store(&sfx_on,sfx_enabled);
+    atomic_store(&sfx_level,sfx_volume);
     atomic_store(&music_active,((music_enabled&&music_volume>0)||sfx_enabled)?(zone==WELCOME||zone==LOGIN?1:2):0);
 }
 static void music_start(void){
     FILE *f=fopen(DATA "/music.cfg","r");
-    if(f){int v,vol,fx;if(fscanf(f,"%d",&v)==1)music_enabled=!!v;if(fscanf(f,"%d",&vol)==1&&vol>=0&&vol<=100)music_volume=vol;if(fscanf(f,"%d",&fx)==1)sfx_enabled=!!fx;fclose(f);}
+    if(f){int v,vol,fx_on,fx_vol;if(fscanf(f,"%d",&v)==1)music_enabled=!!v;if(fscanf(f,"%d",&vol)==1&&vol>=0&&vol<=100)music_volume=vol;if(fscanf(f,"%d",&fx_on)==1)sfx_enabled=!!fx_on;if(fscanf(f,"%d",&fx_vol)==1&&fx_vol>=0&&fx_vol<=100)sfx_volume=fx_vol;fclose(f);}
     music_update();
     log_event("music enabled=%d volume=%d",music_enabled,music_volume);
     music_thread=sceKernelCreateThread("orbisBGM",music_worker,0x10000110,128*1024,0,0,NULL);
@@ -184,11 +221,11 @@ static void music_shutdown(void){
 static void music_save(void){
     music_update();
     FILE *f=fopen(DATA "/music.cfg","w");
-    if(f){fprintf(f,"%d %d %d\n",music_enabled,music_volume,sfx_enabled);fclose(f);}
+    if(f){fprintf(f,"%d %d %d %d\n",music_enabled,music_volume,sfx_enabled,sfx_volume);fclose(f);}
     log_event("music enabled=%d volume=%d",music_enabled,music_volume);
 }
 static void music_toggle(void){music_enabled=!music_enabled;music_save();}
-static void cue(int type){if(sfx_enabled)atomic_store(&sfx_event,type);}
+static void cue(int type){if(sfx_enabled&&type>0&&type<=FX_COUNT)atomic_store(&sfx_event,type);}
 static int valid_id(const char *s) {
     if(strlen(s)!=9) return 0;
     for(int i=0;i<9;i++) if(!((s[i]>='A'&&s[i]<='Z')||(s[i]>='0'&&s[i]<='9'))) return 0;
@@ -697,12 +734,132 @@ static void save_theme(void){
 static void load_theme(void){
     FILE *f=fopen(DATA "/theme.cfg","r");if(f){int a,b;if(fscanf(f,"%d %d",&a,&b)==2){dynamic_theme=!!a;game_art=!!b;}fclose(f);}
 }
+/* Read only the NUL-terminated avatar URL field documented by ONEMenu.
+ * No account identifiers, login credentials, or URLs are written to logs. */
+static int avatar_url(char *url,size_t cap){
+    FILE *f=fopen("ur0:user/00/np/myprofile.dat","rb");if(!f)return 0;
+    if(fseek(f,0x38,SEEK_SET)){fclose(f);return 0;}
+    char raw[512];size_t n=0;int ch;
+    while(n+1<sizeof raw&&(ch=fgetc(f))!=EOF&&ch!=0&&ch>=33&&ch<=126)raw[n++]=(char)ch;
+    fclose(f);raw[n]=0;if(!n)return 0;
+    const char *p=!strncmp(raw,"https://",8)?raw+8:!strncmp(raw,"http://",7)?raw+7:NULL;
+    if(!p)return 0;
+    const char *hosts[]={"static-resource.np.community.playstation.net/","psn-rsc.prod.dl.playstation.net/"};
+    int valid=0;
+    for(int i=0;i<2;i++)if(!strncmp(p,hosts[i],strlen(hosts[i])))valid=1;
+    if(!valid||strchr(p,'?')||strchr(p,'#')||strchr(p,'\\')||strstr(p,".."))return 0;
+    for(const char *q=p;*q;q++)if(!isalnum((unsigned char)*q)&&!strchr("/._-%",*q))return 0;
+    int len=snprintf(url,cap,"https://%s",p);return len>0&&(size_t)len<cap;
+}
+static unsigned url_hash(const char *p){unsigned h=2166136261u;while(*p){h^=(unsigned char)*p++;h*=16777619u;}return h;}
+static int decode_avatar(const char *path){
+    SceIoStat st;if(sceIoGetstat(path,&st)<0||st.st_size<=0||st.st_size>512*1024)return 0;
+    png_image im;memset(&im,0,sizeof im);im.version=PNG_IMAGE_VERSION;
+    if(!png_image_begin_read_from_file(&im,path)){png_image_free(&im);return 0;}
+    if(!im.width||!im.height||im.width>512||im.height>512){png_image_free(&im);return 0;}
+    im.format=PNG_FORMAT_RGBA;unsigned char *p=malloc(PNG_IMAGE_SIZE(im));
+    if(!p||!png_image_finish_read(&im,NULL,p,0,NULL)){free(p);png_image_free(&im);return 0;}
+    unsigned w=im.width,h=im.height,m=w<h?w:h;
+    for(unsigned y=0;y<128;y++)for(unsigned x=0;x<128;x++)
+        memcpy(avatar_rgba+((size_t)y*128+x)*4,p+((size_t)((h-m)/2+y*m/128)*w+(w-m)/2+x*m/128)*4,4);
+    free(p);png_image_free(&im);return 1;
+}
+static int fetch_avatar(const char *url,const char *dest){
+    int ni=0,si=0,hi=0,t=-1,c=-1,r=-1,result=-10;
+    void *mem=malloc(1024*1024);FILE *f=NULL;
+    if(!mem)return -11;
+    if(sceSysmoduleLoadModule(SCE_SYSMODULE_NET)<0)goto done;
+    SceNetInitParam np={0};np.memory=mem;np.size=1024*1024;
+    if(sceNetInit(&np)<0)goto done;
+    ni=1;
+    if(sceSysmoduleLoadModule(SCE_SYSMODULE_SSL)<0)goto done;
+    if(sceSslInit(512*1024)<0)goto done;
+    si=1;
+    if(sceSysmoduleLoadModule(SCE_SYSMODULE_HTTP)<0||sceSysmoduleLoadModule(SCE_SYSMODULE_HTTPS)<0)goto done;
+    if(sceHttpInit(512*1024)<0)goto done;
+    hi=1;
+    result=sceHttpsEnableOption(SCE_HTTPS_FLAG_SERVER_VERIFY|SCE_HTTPS_FLAG_CN_CHECK|SCE_HTTPS_FLAG_NOT_AFTER_CHECK|SCE_HTTPS_FLAG_NOT_BEFORE_CHECK|SCE_HTTPS_FLAG_KNOWN_CA_CHECK);
+    if(result<0)goto done;
+    t=sceHttpCreateTemplate("VitaOrbis/0.0.10",SCE_HTTP_VERSION_1_1,0);if(t<0){result=t;goto done;}
+    if(sceHttpSetAutoRedirect(t,0)<0||sceHttpSetAuthEnabled(t,0)<0||sceHttpSetCookieEnabled(t,0)<0||
+       sceHttpSetResolveTimeOut(t,3000000)<0||sceHttpSetResolveRetry(t,0)<0||sceHttpSetConnectTimeOut(t,4000000)<0||
+       sceHttpSetSendTimeOut(t,4000000)<0||sceHttpSetRecvTimeOut(t,4000000)<0){result=-12;goto done;}
+    if(atomic_load(&avatar_cancel)){result=-13;goto done;}
+    c=sceHttpCreateConnectionWithURL(t,url,0);if(c<0){result=c;goto done;}
+    r=sceHttpCreateRequestWithURL(c,SCE_HTTP_METHOD_GET,url,0);if(r<0){result=r;goto done;}
+    result=sceHttpSendRequest(r,NULL,0);if(result<0)goto done;
+    int code=0;if(sceHttpGetStatusCode(r,&code)<0||code!=200){result=-14;goto done;}
+    f=fopen(dest,"wb");if(!f){result=-15;goto done;}
+    unsigned char buf[4096];size_t size=0;uint64_t started=ticks();
+    for(;;){
+        if(atomic_load(&avatar_cancel)||ticks()-started>10000000){result=-16;break;}
+        int n=sceHttpReadData(r,buf,sizeof buf);if(n<0){result=n;break;}
+        if(!n){result=size?0:-17;break;}
+        if(size+(size_t)n>512*1024||fwrite(buf,1,n,f)!=(size_t)n){result=-18;break;}size+=n;
+    }
+done:
+    if(f&&fclose(f))result=-19;
+    if(r>=0)sceHttpDeleteRequest(r);if(c>=0)sceHttpDeleteConnection(c);if(t>=0)sceHttpDeleteTemplate(t);
+    if(hi)sceHttpTerm();if(si)sceSslTerm();if(ni)sceNetTerm();free(mem);
+    if(result!=0)sceIoRemove(dest);
+    return result;
+}
+static int avatar_worker(SceSize n,void *arg){
+    (void)n;(void)arg;
+    /* Query the public online ID only; failure is harmless. */
+    if(sceSysmoduleLoadModule(SCE_SYSMODULE_NP)>=0){
+        SceNpId id;memset(&id,0,sizeof id);
+        if(sceNpManagerGetNpId(&id)>=0){
+            size_t i=0;for(;i<16&&id.onlineId.data[i];i++){
+                unsigned char ch=id.onlineId.data[i];if(!isalnum(ch)&&ch!='_'&&ch!='-')break;
+                avatar_name[i]=(char)ch;
+            }
+            if(i<3||(i<16&&id.onlineId.data[i]))avatar_name[0]=0;else avatar_name[i]=0;
+        }
+    }
+    if(decode_avatar(DATA "/avatar.png")){atomic_store(&avatar_result,2);return 0;}
+    char url[520],cache[128];
+    if(!avatar_url(url,sizeof url)){atomic_store(&avatar_result,-2);return 0;}
+    snprintf(cache,sizeof cache,DATA "/avatar-%08X.png",url_hash(url));
+    if(decode_avatar(cache)){atomic_store(&avatar_result,3);return 0;}
+    if(!avatar_auto){atomic_store(&avatar_result,-3);return 0;}
+    int rc=fetch_avatar(url,DATA "/avatar-download.tmp");
+    if(rc==0&&decode_avatar(DATA "/avatar-download.tmp")){
+        sceIoRename(DATA "/avatar-download.tmp",cache);sceIoRemove(DATA "/avatar-download.tmp");
+        atomic_store(&avatar_result,4);return 0;
+    }
+    sceIoRemove(DATA "/avatar-download.tmp");atomic_store(&avatar_result,rc?rc:-20);return 0;
+}
+static void avatar_start(void){
+    avatar_thread=sceKernelCreateThread("orbisAvatar",avatar_worker,0x10000130,128*1024,0,0,NULL);
+    if(avatar_thread>=0&&sceKernelStartThread(avatar_thread,0,NULL)<0){sceKernelDeleteThread(avatar_thread);avatar_thread=-1;}
+    log_event("avatar worker=%08X",(unsigned)avatar_thread);
+}
+static void avatar_poll(void){
+    static int handled=0;int res=atomic_load(&avatar_result);if(!res||handled)return;handled=1;
+    if(avatar_name[0])snprintf(player_name,sizeof player_name,"%s",avatar_name);
+    if(res>0){
+        avatar_tex=vita2d_create_empty_texture(128,128);
+        if(avatar_tex){
+            unsigned char *p=vita2d_texture_get_datap(avatar_tex);unsigned stride=vita2d_texture_get_stride(avatar_tex);
+            if(p&&stride>=512)for(unsigned y=0;y<128;y++)memcpy(p+y*stride,avatar_rgba+y*512,512);
+            else {vita2d_free_texture(avatar_tex);avatar_tex=NULL;}
+            if(avatar_tex)vita2d_texture_set_filters(avatar_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
+        }
+    }
+    log_event("avatar result=%08X texture=%d online_name=%d",(unsigned)res,!!avatar_tex,!!avatar_name[0]);
+}
+static void avatar_shutdown(void){
+    atomic_store(&avatar_cancel,1);
+    if(avatar_thread>=0){sceKernelWaitThreadEnd(avatar_thread,NULL,NULL);sceKernelDeleteThread(avatar_thread);avatar_thread=-1;}
+}
 static void topbar(void){
     char clock[32]="--:--";time_t now=time(NULL);struct tm *tm=localtime(&now);
     if(tm)strftime(clock,sizeof clock,"%H:%M",tm);
     int battery=scePowerGetBatteryLifePercent();if(battery<0)battery=0;if(battery>100)battery=100;
     glyph(I_INFO,69,23,22,LIGHT);
-    glyph(I_USER,415,23,25,WHITE);text(447,44,.86,WHITE,profile==2?"Guest":profile==0?"New User":"Player");
+    if(profile==1&&avatar_tex)fit_art(avatar_tex,415,19,30,30,1);else glyph(I_USER,415,23,25,WHITE);
+    text(451,44,.76,WHITE,profile==2?"Guest":profile==0?"New User":player_name);
     glyph(I_TROPHY,638,23,25,LIGHT);
     glyph(I_BATTERY,720,24,29,WHITE);box(725,35,17*battery/100.f,6,WHITE);
     char pc[16];snprintf(pc,sizeof pc,"%d%%",battery);text(755,44,.75,LIGHT,pc);
@@ -723,11 +880,11 @@ static void welcome_draw(void){
 static void login_draw(void){
     centered(480,116,1.30,WHITE,"Select a user");
     centered(480,160,.93,LIGHT,"Who is using this controller?");
-    const char *names[]={"New User","Player","Guest"};
+    const char *names[]={"New User",player_name,"Guest"};
     for(int i=0;i<3;i++){
         float x=236+i*172,y=218;
         gradient(x,y,140,140,C(47,141,219,200),C(12,57,134,220));
-        glyph(i==0?I_PLUS:I_USER,x+37,y+37,66,WHITE);
+        if(i==1&&avatar_tex)fit_art(avatar_tex,x,y,140,140,1);else glyph(i==0?I_PLUS:I_USER,x+37,y+37,66,WHITE);
         centered(x+70,390,.95,WHITE,names[i]);
         if(i==profile){outline(x,y,140,140);gradient(x,y+142,140,28,C(47,136,219,140),C(12,57,134,80));centered(x+70,y+163,.8,WHITE,"Select");}
     }
@@ -795,9 +952,9 @@ static void home_draw(void){
 static void list_draw(void){
     topbar();text(75,104,1.5,WHITE,zone==SETTINGS?"Settings":"Library");
     if(zone==SETTINGS){
-        char volume[64];snprintf(volume,sizeof volume,"Music volume: %d%%",music_volume);
-        const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off",music_enabled?"System music: On":"System music: Off",volume,sfx_enabled?"Sound effects: On":"Sound effects: Off","Refresh installed titles","Diagnostics","Return to home"};
-        for(int i=0;i<8;i++){float y=116+i*45;gradient(75,y,810,39,C(40,116,190,125),C(15,55,120,125));text(92,y+28,.92,WHITE,rows[i]);if(i==3){box(550,y+20,260,4,C(180,220,255,100));box(550,y+20,260*music_volume/100.f,4,WHITE);}if(i==setting)outline(75,y,810,39);}
+        char volume[64],fxvol[64];snprintf(volume,sizeof volume,"Music volume: %d%%",music_volume);snprintf(fxvol,sizeof fxvol,"Effects volume: %d%%",sfx_volume);
+        const char *rows[]={dynamic_theme?"Moving background: On":"Moving background: Off",game_art?"Game backgrounds: On":"Game backgrounds: Off",music_enabled?"System music: On":"System music: Off",volume,sfx_enabled?"Sound effects: On":"Sound effects: Off",fxvol,"Refresh installed titles","Diagnostics","Return to home"};
+        for(int i=0;i<9;i++){float y=114+i*41;gradient(75,y,810,36,C(40,116,190,125),C(15,55,120,125));text(92,y+28,.92,WHITE,rows[i]);if(i==3){box(550,y+20,260,4,C(180,220,255,100));box(550,y+20,260*music_volume/100.f,4,WHITE);}if(i==setting)outline(75,y,810,36);}
     }else{
         for(int i=0;i<CAT_COUNT;i++){
             float y=145+i*51;box(55,y,225,44,C(18,71,139,185));
@@ -856,13 +1013,19 @@ static void input(unsigned p){
     if(p&SCE_CTRL_START){move_zone(LIBRARY);return;}
     if(p&SCE_CTRL_CIRCLE){if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}move_zone(zone==HOME?LOGIN:HOME);return;}
     if(zone==SETTINGS){
-        if(p&SCE_CTRL_UP)setting=clamp(setting-1,7);
-        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,7);
+        if(p&SCE_CTRL_UP)setting=clamp(setting-1,8);
+        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,8);
         if(setting==3){
             int old=music_volume;
             if(p&SCE_CTRL_LEFT)music_volume=clamp(music_volume-10,100);
             if(p&SCE_CTRL_RIGHT)music_volume=clamp(music_volume+10,100);
             if(old!=music_volume)music_save();
+        }
+        if(setting==5){
+            int old=sfx_volume;
+            if(p&SCE_CTRL_LEFT)sfx_volume=clamp(sfx_volume-10,100);
+            if(p&SCE_CTRL_RIGHT)sfx_volume=clamp(sfx_volume+10,100);
+            if(old!=sfx_volume)music_save();
         }
         if(p&SCE_CTRL_CROSS){
             if(setting==0){dynamic_theme=!dynamic_theme;save_theme();}
@@ -870,8 +1033,9 @@ static void input(unsigned p){
             else if(setting==2)music_toggle();
             else if(setting==3){music_volume=music_volume>=100?0:music_volume+10;music_save();}
             else if(setting==4){sfx_enabled=!sfx_enabled;music_save();}
-            else if(setting==5){clear_icons();scan();memset(tile_scale,0,sizeof tile_scale);}
-            else if(setting==6)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");
+            else if(setting==5){sfx_volume=sfx_volume>=100?0:sfx_volume+10;music_save();}
+            else if(setting==6){clear_icons();scan();memset(tile_scale,0,sizeof tile_scale);}
+            else if(setting==7)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");
             else move_zone(HOME);
         }
     }else if(zone==LIBRARY){
@@ -917,7 +1081,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.09 boot; async artwork, frame sync, UI cues");flush_log();
+    log_event("VitaOrbis 00.10 boot; PSN avatar and sampled UI cues");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -926,7 +1090,7 @@ int main(void){
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     welcome_logo=vita2d_load_PNG_file("app0:/ui/welcome_logo.png");
     scan();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    start_loader();music_start();int last_music=-1,last_track=-1;
+    start_loader();load_effects();avatar_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
     unsigned frames=0,slow=0;last_flush=prev;
@@ -945,12 +1109,12 @@ int main(void){
         last=buttons;
         int oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume;
         input(press);
-        if(press&SCE_CTRL_CIRCLE)cue(3);
-        else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE))cue(2);
-        else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume)cue(1);
+        if(press&SCE_CTRL_CIRCLE)cue(oz==HOME&&zone==LOGIN?10:oz!=zone?7:3);
+        else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE))cue(oz==LOGIN&&zone==HOME?5:oz!=zone?6:2);
+        else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume)cue(oz==LOGIN?4:oz==SETTINGS?8:1);
         if(!running)break;
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
-        update_layout();prepare_art();
+        avatar_poll();update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt/3.f;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
         draw_bg(bg_current,bg_fade);
@@ -975,7 +1139,7 @@ int main(void){
         }
         if(now-last_flush>=1000000){flush_log();last_flush=now;}
     }
-    music_shutdown();stop_loader();
+    music_shutdown();free_effects();stop_loader();avatar_shutdown();
     log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
-    clear_icons();if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
+    clear_icons();if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
 }
