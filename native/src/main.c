@@ -1081,7 +1081,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.10 boot; PSN avatar and sampled UI cues");flush_log();
+    log_event("VitaOrbis 00.11 boot; corrected welcome-to-profile cue");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -1110,7 +1110,13 @@ int main(void){
         int oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume;
         input(press);
         if(press&SCE_CTRL_CIRCLE)cue(oz==HOME&&zone==LOGIN?10:oz!=zone?7:3);
-        else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE))cue(oz==LOGIN&&zone==HOME?5:oz!=zone?6:2);
+        else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE)){
+            /* PS4 reference: Src20 Log Login is the welcome-to-user-picker cue,
+               not the cue for confirming the selected profile. */
+            if(oz==WELCOME&&zone==LOGIN){cue(5);log_event("sfx welcome_to_profile cue=5");}
+            else if(oz==LOGIN&&zone==HOME)cue(2);
+            else cue(oz!=zone?6:2);
+        }
         else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume)cue(oz==LOGIN?4:oz==SETTINGS?8:1);
         if(!running)break;
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}

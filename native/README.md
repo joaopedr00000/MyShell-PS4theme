@@ -44,3 +44,7 @@ Async CPU PNG/JPEG decoding in one lower-priority worker with an atomic single-j
 
 ## Alpha 00.10
 Private VPK uses user-supplied mono 48 kHz s16le cues at audio/sfx/01.pcm–10.pcm. Bounded bank preload (<1.8 MB), playback mixed on existing worker with independent persistent SFX volume and on/off. Navigation, confirm, cancel, profile navigation/login/logout and menu/options transitions use mapped assets; game boot sound is reserved, not triggered before launch. No third-party media committed. The public CI VPK retains a synthetic fallback. Local avatar.png override; otherwise read avatar URL at 0x38 in ur0:user/00/np/myprofile.dat (ONEMenu precedent), restrict to Sony hosts and HTTPS with certificate checks/no redirects or authentication, attempt one bounded download on a separate worker and cache by URL hash. PNG decode capped at 512x512, downsample to 128x128; texture uploaded once by render thread. Profile label attempts public online ID via NP manager and falls back to Player. No credentials or URL logged. Native PSN lookup/TLS availability are experimental, no hardware validation. Existing 00.09 scrolling improvements preserved. For manual fallback copy a PNG to ux0:/data/VitaOrbis/avatar.png and restart.
+
+
+## Alpha 00.11
+Tester-confirmed sound mapping: Src20 Se Log Login (bank 05) plays when X/START advances from Welcome to Select a user. Confirming a profile uses the regular Decide cue (bank 02). Login BGM remains continuous across the welcome/profile transition. All other 00.10 features unchanged. Hardware verification pending.
