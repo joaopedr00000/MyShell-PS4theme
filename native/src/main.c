@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <stdarg.h>
 #include <stdatomic.h>
+#include <zlib.h>
 #include <psp2/audioout.h>
 #include <psp2/avplayer.h>
 #include <psp2/camera.h>
@@ -85,6 +86,11 @@ enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME, POWER_MENU, 
 enum {SYS_LIBRARY, SYS_GALLERY, SYS_STORE, SYS_NEWS, SYS_BROWSER, SYS_MEDIA, SYS_PLAYROOM};
 static int system_page,system_pos,media_mode,store_filter,store_focus,store_count,store_items[MAX_APPS];
 static void offline_poll(void);
+static int egg_kind,egg_stage;
+static int egg_try(int kind,int force);
+static void egg_tick(void);
+static void egg_draw(void);
+static void egg_finish(void);
 static void offline_shutdown(void);
 static int zone=WELCOME, setting=0, lib_top,power_pos,library_parent=HOME;
 static int settings_group,settings_item,social_page,social_item;
@@ -173,8 +179,8 @@ static int music_worker(SceSize args,void *arg){
             if(opened){ov_clear(&vf);opened=0;}
             track=wanted;fade=0;
             atomic_store(&music_track,track);
-            const char *asset=track==1?"app0:/audio/login.ogg":"app0:/audio/main.ogg";
-            const char *local=track==1?DATA "/audio/login.ogg":DATA "/audio/main.ogg";
+            const char *asset=track==3?"app0:/extras/error.ogg":track==4?"app0:/extras/startup.ogg":track==1?"app0:/audio/login.ogg":"app0:/audio/main.ogg";
+            const char *local=track>=3?asset:track==1?DATA "/audio/login.ogg":DATA "/audio/main.ogg";
             FILE *f=fopen(asset,"rb");if(!f)f=fopen(local,"rb");
             if(!f){atomic_store(&music_rc,errno);atomic_store(&music_state,2);}
             else{
@@ -197,18 +203,18 @@ static int music_worker(SceSize args,void *arg){
             if(rc<0){atomic_store(&music_rc,rc);atomic_store(&music_state,4);break;}
             fade=0;
         }
-        int level=atomic_load(&music_level);
+        int level=track>=3?(atomic_load(&sfx_on)?(atomic_load(&sfx_level)*35/100):0):atomic_load(&music_level);
         int got=0,attempts=0,section=0;
         memset(pcm,0,sizeof pcm);
         while(opened&&level>0&&got<(int)sizeof pcm&&attempts++<16&&!atomic_load(&music_stop)){
             long n=ov_read(&vf,(char*)pcm+got,sizeof pcm-got,0,2,1,&section);
             if(n>0){got+=(int)n;continue;}
-            if(n==0){rc=ov_pcm_seek(&vf,0);if(rc==0)continue;}
+            if(n==0){if(track>=3){ov_clear(&vf);opened=0;break;}rc=ov_pcm_seek(&vf,0);if(rc==0)continue;}
             else if(n==OV_HOLE)continue;
             else rc=(int)n;
             atomic_store(&music_rc,rc);atomic_store(&music_state,3);goto done;
         }
-        if(opened&&level>0&&!got){atomic_store(&music_rc,-2);atomic_store(&music_state,3);break;}
+        if(track<3&&opened&&level>0&&!got){atomic_store(&music_rc,-2);atomic_store(&music_state,3);break;}
         if(atomic_load(&music_active)!=track||atomic_load(&music_stop))continue;
         /* Short original UI cues, mixed into the same port; no additional
          * decoder, asset or audio channel. Independent music and SFX toggles. */
@@ -1333,7 +1339,7 @@ static void home_draw(void){
 }
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System"};
 static const int settings_icons[]={1,2,5,3,1,5};
-static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,3};return n[g];}
+static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,3+2*ORBIS_EGG_TEST};return n[g];}
 static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 #include "gallery.h"
@@ -1361,7 +1367,7 @@ static void settings_draw(void){
         else if(g==2){labels[0]="Moving background";values[0]=dynamic_theme?"On":"Off";labels[1]="Game backgrounds";values[1]=game_art?"On":"Off";}
         else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;}
         else if(g==4){for(int i=0;i<LANG_COUNT;i++){labels[i]=lang_names[i];values[i]=i==language?"✓":NULL;}}
-        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";}
+        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";if(ORBIS_EGG_TEST){labels[3]="Test browser surprise";labels[4]="Test PSN surprise";}}
         setting_selection(x,base+sub_focus*43.f,w);
         for(int i=0;i<n;i++)setting_line(x,base+i*43.f,w,labels[i],values[i],-1);
     }
@@ -1416,6 +1422,7 @@ static void system_draw(void){
     }
 }
 #include "offline_apps.h"
+#include "easter.h"
 static void list_draw(void){
     if(zone==SYSTEM_PAGE){if(system_page==SYS_STORE||system_page==SYS_BROWSER||system_page==SYS_PLAYROOM)offline_draw();else system_draw();return;}
     if(zone==GALLERY||zone==PHOTO_VIEW||zone==VIDEO_VIEW){gallery_draw();return;}
@@ -1587,7 +1594,7 @@ static void input(unsigned p){
             else if(g==2){if(settings_item==0)dynamic_theme=!dynamic_theme;else game_art=!game_art;save_theme();}
             else if(g==3){if(settings_item==0)music_toggle();else if(settings_item==2){sfx_enabled=!sfx_enabled;music_save();}else {int *v=settings_item==1?&music_volume:&sfx_volume;*v=*v>=100?0:*v+10;music_save();}}
             else if(g==4){language=settings_item;locale_save();}
-            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else {home_limit=!home_limit;home_config(1);home_rebuild();}}
+            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(ORBIS_EGG_TEST){if(settings_item==3){system_page=SYS_BROWSER;offline_enter(SYS_BROWSER);move_zone(SYSTEM_PAGE);browser_notice=1;egg_try(1,1);}else if(settings_item==4)egg_try(2,1);}}
         }return;
     }else if(zone==LIBRARY){
         if(cat_focus){
@@ -1639,8 +1646,8 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.29 boot; native negative dialog cue");flush_log();
-    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.29\n",v);fclose(v);}}
+    log_event("VitaOrbis 00.30 boot; offline UI test revision");flush_log();
+    {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.30\n",v);fclose(v);}}
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
@@ -1668,12 +1675,15 @@ int main(void){
         last=buttons;
         int osi=settings_item,oss=social_item,oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume,oo=option_open,oop=option_pos;
         int browser_was_open=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice;
-        input(press);
+        int egg_before=egg_kind;
+        if(egg_kind){if(press&SCE_CTRL_CIRCLE)egg_finish();}else input(press);
         int browser_error_opened=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice&&!browser_was_open;
         if(os!=selected||of!=function||op!=profile||ol!=lib_pos||oc!=cat)focus_age=0;
         if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.24f);if(launch_mix>=1.f)launch_now();}
         else launch_mix=fmaxf(0,launch_mix-dt/.22f);
-        if(browser_error_opened){cue(FX_NEGATIVE_DIALOG);log_event("sfx browser negative dialog cue=%d asset=%d",FX_NEGATIVE_DIALOG,fx[FX_NEGATIVE_DIALOG].pcm!=NULL);}
+        if(browser_error_opened&&!egg_kind)egg_try(1,0);
+        if(egg_kind||egg_before){/* suppress ordinary UI cues during the sequence */}
+        else if(browser_error_opened){cue(FX_NEGATIVE_DIALOG);log_event("sfx browser negative dialog cue=%d asset=%d",FX_NEGATIVE_DIALOG,fx[FX_NEGATIVE_DIALOG].pcm!=NULL);}
         else if(press&SCE_CTRL_CIRCLE){if(oz!=HOME||oo)cue(oz!=zone?7:3);}
         else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE)){
             /* PS4 reference: Src20 Log Login is the welcome-to-user-picker cue,
@@ -1686,7 +1696,7 @@ int main(void){
         else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||osi!=settings_item||oss!=social_item||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume||oo!=option_open||oop!=option_pos)cue(oz==LOGIN?4:(oz==SETTINGS||oz==SETTINGS_SUB)?8:1);
         if(!running)break;
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
-        avatar_poll();social_poll();meta_poll();gallery_poll();offline_poll();update_layout();prepare_art();
+        avatar_poll();social_poll();meta_poll();gallery_poll();offline_poll();egg_tick();update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
         float art_alpha=draw_art_layers();
@@ -1710,6 +1720,7 @@ int main(void){
         if(launch_mix>0)box(0,0,960,544,C(0,0,0,(int)(255*smooth01(launch_mix))));
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}
         if(status_frames>0){status_frames--;if(zone!=LOGIN&&zone!=WELCOME){box(65,454,830,34,C(4,26,72,185));text(77,478,.76,LIGHT,status);}}
+        egg_draw();
         vita2d_end_drawing();
         /* libvita2d resets its transient vertex pool at the next scene. */
         vita2d_wait_rendering_done();
@@ -1725,7 +1736,7 @@ int main(void){
         }
         if(now-last_flush>=1000000){flush_log();last_flush=now;}
     }
-    offline_shutdown();gallery_shutdown();music_shutdown();free_effects();stop_loader();social_shutdown();meta_shutdown();avatar_shutdown();
+    egg_finish();offline_shutdown();gallery_shutdown();music_shutdown();free_effects();stop_loader();social_shutdown();meta_shutdown();avatar_shutdown();
     log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
     clear_icons();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
 }
