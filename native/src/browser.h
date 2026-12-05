@@ -105,7 +105,7 @@ static void browser_draw(void){
             centered(480,250,1.7,site->color,"Gooble");box(196,270,568,42,C(255,255,255,255));text(212,297,.83,muted,"Explore the local web");
             for(int k=0;k<3;k++){int j=first+k;float x=80+k*270;box(x,338,256,68,C(255,255,255,255));web_text(x+12,375,232,.78,ink,web_title(t->site,j));if(t->focus==j)outline(x,338,256,68);}
         }else if(t->site==2||t->site==4||t->site==6){
-            for(int k=0;k<3;k++){int j=first+k;float y=211+k*88;box(34,y,892,81,C(255,255,255,255));box(44,y+10,56,56,site->color);centered(72,y+47,1.15,WHITE,j==0?"1":j==1?"2":"3");web_text(114,y+30,790,.91,ink,web_title(t->site,j));web_web_text(114,y+57,720,.72,muted,web_body(t->site,j));if(t->focus==j)outline(34,y,892,81);}
+            for(int k=0;k<3;k++){int j=first+k;float y=211+k*88;box(34,y,892,81,C(255,255,255,255));box(44,y+10,56,56,site->color);centered(72,y+47,1.15,WHITE,j==0?"1":j==1?"2":"3");web_text(114,y+30,790,.91,ink,web_title(t->site,j));web_text(114,y+57,720,.72,muted,web_body(t->site,j));if(web_likes[t->site][j])text(853,y+57,.65,site->color,"+1");if(t->focus==j)outline(34,y,892,81);}
         }else{
             for(int k=0;k<3;k++){int j=first+k;float x=34+k*298;box(x,215,284,245,C(255,255,255,255));web_art(t->site,j,x+8,223,268,155);web_text(x+10,408,264,.81,ink,web_title(t->site,j));web_text(x+10,438,264,.65,muted,t->site==5?"Concept - not for sale":t->site==7?"Fictional artwork":"Open local page");if(t->focus==j)outline(x,215,284,245);}
         }
