@@ -48,3 +48,7 @@ Private VPK uses user-supplied mono 48 kHz s16le cues at audio/sfx/01.pcm–10.p
 
 ## Alpha 00.11
 Tester-confirmed sound mapping: Src20 Se Log Login (bank 05) plays when X/START advances from Welcome to Select a user. Confirming a profile uses the regular Decide cue (bank 02). Login BGM remains continuous across the welcome/profile transition. All other 00.10 features unchanged. Hardware verification pending.
+
+
+## Alpha 00.12
+Hardware logs from 00.10 showed both artwork and avatar thread creation failing with 0x80028023 (SCE_KERNEL_ERROR_ILLEGAL_PRIORITY). Both now use 0x10000110 (the known working music worker priority), with 0x10000100 fallback and separate creation/start diagnostics. No claim of restored artwork or PSN avatar until hardware validation. Preserves 00.11 welcome cue, all private assets and previous rendering changes. Refresh scan remains synchronous; the reported 399 ms refresh spike is not addressed here.

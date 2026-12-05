@@ -486,10 +486,25 @@ static int art_worker(SceSize n,void *arg){
     }
     return 0;
 }
+static SceUID start_worker(const char *name,SceKernelThreadEntry entry){
+    /* 0x10000110 is confirmed valid by the audio worker in hardware logs. */
+    int priority=0x10000110;
+    SceUID id=sceKernelCreateThread(name,entry,priority,128*1024,0,0,NULL);
+    log_event("worker %s priority=%08X create=%08X",name,(unsigned)priority,(unsigned)id);
+    if(id<0){
+        priority=0x10000100;
+        id=sceKernelCreateThread(name,entry,priority,128*1024,0,0,NULL);
+        log_event("worker %s fallback priority=%08X create=%08X",name,(unsigned)priority,(unsigned)id);
+    }
+    if(id<0)return id;
+    int rc=sceKernelStartThread(id,0,NULL);
+    log_event("worker %s start=%08X",name,(unsigned)rc);
+    if(rc<0){sceKernelDeleteThread(id);return rc;}
+    return id;
+}
 static void start_loader(void){
-    loader_thread=sceKernelCreateThread("orbisArt",art_worker,0x10000120,128*1024,0,0,NULL);
-    if(loader_thread>=0&&sceKernelStartThread(loader_thread,0,NULL)<0){sceKernelDeleteThread(loader_thread);loader_thread=-1;}
-    log_event("art worker=%08X",(unsigned)loader_thread);
+    loader_thread=start_worker("orbisArt",art_worker);
+    log_event("art worker=%08X",(unsigned)loader_thread);flush_log();
 }
 static void stop_loader(void){
     atomic_store(&loader_stop,1);
@@ -831,9 +846,8 @@ static int avatar_worker(SceSize n,void *arg){
     sceIoRemove(DATA "/avatar-download.tmp");atomic_store(&avatar_result,rc?rc:-20);return 0;
 }
 static void avatar_start(void){
-    avatar_thread=sceKernelCreateThread("orbisAvatar",avatar_worker,0x10000130,128*1024,0,0,NULL);
-    if(avatar_thread>=0&&sceKernelStartThread(avatar_thread,0,NULL)<0){sceKernelDeleteThread(avatar_thread);avatar_thread=-1;}
-    log_event("avatar worker=%08X",(unsigned)avatar_thread);
+    avatar_thread=start_worker("orbisAvatar",avatar_worker);
+    log_event("avatar worker=%08X",(unsigned)avatar_thread);flush_log();
 }
 static void avatar_poll(void){
     static int handled=0;int res=atomic_load(&avatar_result);if(!res||handled)return;handled=1;
@@ -1081,7 +1095,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.11 boot; corrected welcome-to-profile cue");flush_log();
+    log_event("VitaOrbis 00.12 boot; corrected worker priorities and welcome cue");flush_log();
     load_theme();
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
