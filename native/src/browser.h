@@ -1,5 +1,5 @@
 #pragma once
-/* Static local PlayStation homepage mock. No network, URL input, credentials,
+/* Static local PlayStation homepage mock. Address selection triggers the joke; no network, URL input, credentials,
  * external app, cookies, navigation history or dynamic site content. */
 static int browser_focus,browser_notice;
 static const char *browser_jokes[]={
@@ -26,6 +26,7 @@ static void browser_draw(void){
     box(0,74,960,48,C(222,228,235,255));
     box(18,83,924,31,WHITE);
     text(31,104,.72f,ink,"https://www.playstation.com/");
+    text(710,104,.65f,muted,browser_local("X: Enter URL","X: Digitar endereço"));
     if(browser_focus==0)browser_border(18,83,924,31,blue);
     /* Familiar corporate strip and PlayStation navigation. */
     box(0,122,960,21,C(0,0,0,255));text(884,138,.64f,WHITE,"SONY");
@@ -67,6 +68,12 @@ static void browser_input(unsigned p){
     if(p&SCE_CTRL_DOWN)browser_focus=browser_focus==0?1:6;
     if(p&SCE_CTRL_LEFT&&browser_focus>0)browser_focus--;
     if(p&SCE_CTRL_RIGHT&&browser_focus<6)browser_focus++;
+    if((p&SCE_CTRL_CROSS)&&browser_focus==0){
+        browser_notice=1;
+        log_event("offline browser address entry attempted");flush_log();
+        egg_try(1,0);
+        return;
+    }
     if(p&(SCE_CTRL_CROSS|SCE_CTRL_TRIANGLE|SCE_CTRL_SQUARE|SCE_CTRL_SELECT|SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){
         browser_notice=1;
         log_event("offline browser navigation blocked");flush_log();

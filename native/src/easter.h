@@ -6,8 +6,7 @@ static vita2d_texture *egg_tex;
 static unsigned char *egg_raw,*egg_zip;
 static uint32_t egg_w,egg_h,egg_fps,egg_count,egg_frame;
 static size_t egg_bytes,egg_cap;
-static uint64_t egg_at,egg_seed;
-static int egg_forced;
+static uint64_t egg_at;
 static int egg_read32(FILE *f,uint32_t *v){unsigned char b[4];if(fread(b,1,4,f)!=4)return 0;*v=u32(b);return 1;}
 static void egg_close_frames(void){
     if(egg_file){fclose(egg_file);egg_file=NULL;}
@@ -30,10 +29,7 @@ static int egg_next_frame(int upload){
     vita2d_wait_rendering_done();unsigned char *p=vita2d_texture_get_datap(egg_tex);unsigned stride=vita2d_texture_get_stride(egg_tex);
     if(!p||stride<egg_w*4)return 0;for(unsigned y=0;y<egg_h;y++)memcpy(p+y*stride,egg_raw+(size_t)y*egg_w*4,egg_w*4);return 1;
 }
-static const char *egg_marker(int k){return k==1?DATA "/.browser-seen":DATA "/.psn-seen";}
-static int egg_mark(int k){FILE *f=fopen(egg_marker(k),"wb");if(!f)return 0;int ok=fputc('1',f)!=EOF;return fclose(f)==0&&ok;}
 static int egg_exists(const char *p){SceIoStat st;return sceIoGetstat(p,&st)>=0&&st.st_size>0;}
-static unsigned egg_random(void){if(!egg_seed)egg_seed=ticks()^((uint64_t)time(NULL)<<21)^0x9e3779b97f4a7c15ULL;egg_seed^=egg_seed<<13;egg_seed^=egg_seed>>7;egg_seed^=egg_seed<<17;return (unsigned)(egg_seed>>16);}
 static void egg_finish(void){
     if(!egg_kind)return;int k=egg_kind;egg_close_frames();egg_kind=egg_stage=0;atomic_store(&sfx_event,0);
     if(k==2){browser_notice=0;move_zone(HOME);}else music_update();
@@ -45,11 +41,12 @@ static int egg_clip(int stage){
     egg_stage=stage;egg_at=ticks();atomic_store(&sfx_event,0);atomic_store(&music_active,stage==2?4:3);return 1;
 }
 static int egg_try(int k,int force){
-    if(egg_kind||!egg_exists("app0:/extras/error.orb")||!egg_exists("app0:/extras/error.ogg")||(k==2&&(!egg_exists("app0:/extras/startup.orb")||!egg_exists("app0:/extras/startup.ogg"))))return 0;
-    if(!force&&(egg_exists(egg_marker(k))||egg_random()%100u>=(k==1?1u:2u)))return 0;
-    egg_kind=k;egg_forced=force;egg_stage=0;egg_at=ticks();atomic_store(&sfx_event,0);atomic_store(&music_active,0);
+    if(egg_kind)return 0;
+    if(!egg_exists("app0:/extras/error.orb")||!egg_exists("app0:/extras/error.ogg")||(k==2&&(!egg_exists("app0:/extras/startup.orb")||!egg_exists("app0:/extras/startup.ogg")))){log_event("offline sequence assets missing kind=%d",k);flush_log();return 0;}
+    /* Every explicit browser-address or Store-search action triggers the sequence. */
+    egg_kind=k;egg_stage=0;egg_at=ticks();atomic_store(&sfx_event,0);atomic_store(&music_active,0);
     if(k==1&&!egg_clip(1)){egg_finish();return 0;}
-    if(!force&&!egg_mark(k)){egg_finish();return 0;}log_event("offline sequence start kind=%d test=%d",k,force);flush_log();return 1;
+    log_event("offline sequence start kind=%d test=%d",k,force);flush_log();return 1;
 }
 static void egg_tick(void){
     if(!egg_kind)return;

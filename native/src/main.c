@@ -1768,7 +1768,6 @@ int main(void){
         if(os!=selected||of!=function||op!=profile||ol!=lib_pos||oc!=cat)focus_age=0;
         if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.24f);if(launch_mix>=1.f)launch_now();}
         else launch_mix=fmaxf(0,launch_mix-dt/.22f);
-        if(browser_error_opened&&!egg_kind)egg_try(1,0);
         if(egg_kind||egg_before){/* suppress ordinary UI cues during the sequence */}
         else if(browser_error_opened){cue(FX_NEGATIVE_DIALOG);log_event("sfx browser negative dialog cue=%d asset=%d",FX_NEGATIVE_DIALOG,fx[FX_NEGATIVE_DIALOG].pcm!=NULL);}
         else if(press&SCE_CTRL_CIRCLE){if(oz!=HOME||oo)cue(oz!=zone?7:3);}

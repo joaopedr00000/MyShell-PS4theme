@@ -125,7 +125,7 @@ When the offline browser joke dialog first opens, dispatch dedicated SFX bank 11
 
 
 ## Alpha 00.30 (private test)
-Optional private animation resources in app0:/extras (ORB1 zlib RGBA frame sequences and separate 48 kHz OGG audio). No video engine. Browser overlay uses alpha; PSN Store Triangle Search plays false search, same error clip, then full-screen startup, returns HOME. Browser returns to existing notice. 1% browser and 2% Store, independent persistent one-time markers, forced tests never write markers. Circle aborts safely. System settings test rows enabled by ORBIS_EGG_TEST=ON for test builds; official builds must set OFF. Audio capped at 35% SFX level and original music restored. No externally supplied assets committed. No hardware verification yet.
+Optional private animation resources in app0:/extras (ORB1 zlib RGBA frame sequences and separate 48 kHz OGG audio). No video engine. Browser overlay uses alpha; pressing X on the browser address bar triggers the error clip every time and returns to the existing notice. Other browser controls do not trigger the animation. PSN Store has a selectable Search tab; X on Search or the Triangle shortcut triggers the false search, same error clip, then full-screen startup and returns HOME. No random chance or persistent one-time markers are used; the old marker files are ignored. If private animation assets are absent the browser notice and offline search fallback still work. Circle aborts safely. System settings test rows enabled by ORBIS_EGG_TEST=ON for test builds; official builds must set OFF. Audio capped at 35% SFX level and original music restored. No externally supplied assets committed. No hardware verification yet.
 
 
 ## Alpha 00.31
