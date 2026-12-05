@@ -1517,7 +1517,7 @@ static void input(unsigned p){
         if(p&SCE_CTRL_LEFT)home_pos=clamp(home_pos-1,home_count);
         if(p&SCE_CTRL_RIGHT)home_pos=clamp(home_pos+1,home_count);
         home_sync();
-        if(old!=selected)log_event("selection id=%s",selected<count?apps[selected].id:"library");
+        if(old!=selected)log_event("selection id=%s",selected<count?apps[selected].id:selected==count+1?"capture_gallery":"library");
         if((p&(SCE_CTRL_TRIANGLE|SCE_CTRL_SELECT))&&selected<count){option_library=0;option_app=selected;option_open=1;option_pos=0;return;}
         if(p&SCE_CTRL_UP)move_zone(zone==DETAILS?HOME:FUNCTIONS);
         if((p&SCE_CTRL_DOWN)&&selected<count)move_zone(DETAILS);
@@ -1529,7 +1529,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.21 boot; integrated Capture Gallery and native AV playback");flush_log();
+    log_event("VitaOrbis 00.22 boot; gallery icon and opaque AV handle fix");flush_log();
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
