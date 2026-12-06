@@ -129,3 +129,6 @@ Optional private animation resources in app0:/extras (ORB1 zlib RGBA frame seque
 
 ## Isolated 00.30 recovery candidate
 Uses the public 00.30 source baseline, not the 00.31/00.32 revisions. Private VPK resources must be kept byte-for-byte and repackaged locally with only the rebuilt eboot.bin. Store-only visual and navigation changes (header Search/Cart, dark rail, square 2-row cards); repeatable address/Search easter eggs without Settings test buttons; shared login logo fix; credits to OlitroxBoii134. Gallery player, music, artwork pipeline, theme, other system pages unchanged. No private media committed. Exact equivalence to the privately built executable and hardware behavior are unverified.
+
+## Experimental local MP4 player (isolated 00.30 video branch)
+Direct AVC/AAC codec path adapted from ThePurpleChat and TwitchonVita; VitaFlux uses the same attachment-player ancestry. Reads only moov and bounded individual samples; native H.264 and AAC, pause/seek, original full-screen gallery overlay. AvPlayer remains a fallback when opening fails. No changes to Store, login, home, theme, private assets or gallery grid. Hardware and exact AV synchronization remain unverified; ordinary nonfragmented H.264 MP4/M4V only for direct path. Maximum file size 2 GiB; no HEVC/VP9 claim.

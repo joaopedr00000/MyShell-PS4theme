@@ -1,7 +1,7 @@
 name: Build VitaOrbis VPK
 on:
   push:
-    branches: [main, 'recovery/00.30-private-base']
+    branches: [main, 'recovery/00.30-private-base', 'recovery/00.30-video']
     paths: ['native/**', '.github/workflows/native-vpk.yml']
   workflow_dispatch:
 permissions:
