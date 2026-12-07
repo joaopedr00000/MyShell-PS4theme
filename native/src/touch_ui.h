@@ -6,7 +6,7 @@ enum { TD_NONE,TD_HOME,TD_FUNCTION,TD_NEWS,TD_LIBRARY,TD_GALLERY,TD_LIST,TD_STOR
 static struct {int down,drag,axis,mode,z,sub,blocked;float sx,sy,x,y,v,carry;uint64_t stamp,began;} tg;
 static int hit(float x,float y,float a,float b,float w,float h){return x>=a&&x<a+w&&y>=b&&y<b+h;}
 static void touch_reset(void){memset(&tg,0,sizeof tg);touch_home_manual=0;}
-static int touch_sub(void){return zone==SYSTEM_PAGE?system_page:zone==SOCIAL_PAGE?social_page:zone==SETTINGS_SUB?settings_group:0;}
+static int touch_sub(void){if(folder_mode)return 100+folder_mode;return zone==SYSTEM_PAGE?system_page:zone==SOCIAL_PAGE?social_page:zone==SETTINGS_SUB?settings_group:0;}
 static void touch_home_set(float f){
     touch_home_index=fmaxf(0,fminf((float)home_count,f));home_pos=clamp((int)roundf(touch_home_index),home_count);home_sync();touch_home_manual=1;
 }

@@ -1,9 +1,11 @@
 #pragma once
 /* Launcher-owned folders: exact title IDs, no changes to installed applications or shell DB. */
-static int folder_of(int ix){if(ix<0||ix>=count)return -1;for(int f=0;f<folder_n;f++)for(int j=0;j<folders[f].n;j++)if(!strcmp(folders[f].ids[j],apps[ix].id))return f;return -1;}
+static int folder_owner[MAX_APPS];
+static void folder_reindex(void){for(int i=0;i<MAX_APPS;i++)folder_owner[i]=-1;for(int f=0;f<folder_n;f++)for(int j=0;j<folders[f].n;j++){int ix=find_app(folders[f].ids[j]);if(ix>=0&&folder_owner[ix]<0)folder_owner[ix]=f;}}
+static int folder_of(int ix){return ix>=0&&ix<count?folder_owner[ix]:-1;}
 static int folder_members(int f){int n=0;if(f>=0&&f<folder_n)for(int i=0;i<count;i++)if(folder_of(i)==f)n++;return n;}
 static void folder_load(void){
-    FILE *fp=fopen(DATA "/folders.bin","rb");if(!fp)return;unsigned magic=0;int n=0;
+    FILE *fp=fopen(DATA "/folders.bin","rb");if(!fp)fp=fopen(DATA "/folders.bak","rb");if(!fp)return;unsigned magic=0;int n=0;
     if(fread(&magic,4,1,fp)==1&&magic==0x464f4c31&&fread(&n,sizeof n,1,fp)==1&&n>=0&&n<=FOLDER_MAX&&fread(folders,sizeof folders[0],n,fp)==(size_t)n){
         folder_n=n;for(int f=0;f<n;f++){folders[f].name[63]=0;if(folders[f].n<0||folders[f].n>MAX_APPS)folders[f].n=0;for(int j=0;j<folders[f].n;j++)folders[f].ids[j][9]=0;}
     }fclose(fp);
@@ -21,7 +23,7 @@ static void folder_tile(int f,float x,float y,float size){
 }
 static void folder_art_add(int ix,unsigned char *keep,int *queue,int *n){if(ix>=0&&ix<count&&!keep[ix]&&*n<24){keep[ix]=1;queue[(*n)++]=ix;}}
 static void folder_art_wanted(unsigned char *keep,int *queue,int *n){
-    if(folder_mode==2||folder_mode==3){int shown=0,skip=folder_mode==3?(folder_cursor/4)*4:(folder_cursor/4)*4;for(int i=0;i<count&&shown<12;i++)if(folder_mode==2||folder_of(i)==folder_current){if(skip>0){skip--;continue;}folder_art_add(i,keep,queue,n);shown++;}return;}
+    if(folder_mode==2||folder_mode==3){int shown=0,skip=folder_cursor>=8?((folder_cursor/4)-1)*4:0;for(int i=0;i<count&&shown<12;i++)if(folder_mode==2||folder_of(i)==folder_current){if(skip>0){skip--;continue;}folder_art_add(i,keep,queue,n);shown++;}return;}
     if(zone==LIBRARY&&cat==FOLDERS){int start=lib_top;for(int j=start;j<lib_count&&j<start+9;j++){int f=folder_index(lib_items[j]),k=0;for(int i=0;i<count&&k<4;i++)if(folder_of(i)==f){folder_art_add(i,keep,queue,n);k++;}}}
     else if(home_zone(zone)){for(int j=0;j<home_count;j++)if(folder_index(home_items[j])>=0&&72+tile_x[j]-scroll<960&&72+tile_x[j]-scroll+tile_size[j]>0){int f=folder_index(home_items[j]),k=0;for(int i=0;i<count&&k<4;i++)if(folder_of(i)==f){folder_art_add(i,keep,queue,n);k++;}}}
 }
@@ -52,10 +54,11 @@ static void folder_options(int f){folder_current=f;folder_origin=zone;folder_cur
 static void folder_commit(void){
     int f=folder_current,n=0;for(int i=0;i<count;i++)n+=!!folder_draft[i];if(!n||(!folder_name[0]))return;
     if(f<0){if(folder_n>=FOLDER_MAX)return;f=folder_n++;}
-    for(int k=0;k<folder_n;k++)if(k!=f){int out=0;for(int j=0;j<folders[k].n;j++){int ix=find_app(folders[k].ids[j]);if(ix>=0&&folder_draft[ix])continue;memcpy(folders[k].ids[out++],folders[k].ids[j],10);}folders[k].n=out;}
+    for(int k=0;k<folder_n;k++)if(k!=f){int out=0;for(int j=0;j<folders[k].n;j++){int ix=find_app(folders[k].ids[j]);if(ix>=0&&folder_draft[ix])continue;if(out!=j)memcpy(folders[k].ids[out],folders[k].ids[j],10);out++;}folders[k].n=out;}
     folders[f].n=0;snprintf(folders[f].name,sizeof folders[f].name,"%s",folder_name);
     for(int i=0;i<count;i++)if(folder_draft[i])memcpy(folders[f].ids[folders[f].n++],apps[i].id,10);
-    if(!folder_save())log_event("folder save failed");folder_mode=0;home_rebuild();if(folder_origin==LIBRARY)rebuild_library();log_event("folder saved count=%d",n);
+    for(int k=0;k<folder_n;){if(folders[k].n){k++;continue;}memmove(folders+k,folders+k+1,(folder_n-k-1)*sizeof folders[0]);folder_n--;}
+    if(!folder_save()){log_event("folder save failed");folder_n=0;folder_load();}folder_mode=0;home_rebuild();if(folder_origin==LIBRARY)rebuild_library();log_event("folder saved count=%d",n);
 }
 static int folder_nth(int f,int k){for(int i=0;i<count;i++)if(folder_of(i)==f){if(k--==0)return i;}return -1;}
 static void folder_draw(void){
@@ -74,14 +77,14 @@ static void folder_draw(void){
         if(editing){box(x+175,y+76,16,16,C(0,21,64,230));if(folder_draft[ix])text(x+175,y+89,.8f,WHITE,"✓");}
         if(k==folder_cursor)outline(x,y,198,99);
     }
-    if(editing){box(710,475,178,35,C(11,65,150,220));centered(799,498,.86f,WHITE,"Confirm");if(folder_cursor==-1)outline(710,475,178,35);text(72,498,.74f,LIGHT,"Triangle: Name    START: Confirm");}
+    if(editing){box(710,475,178,35,C(11,65,150,220));centered(799,498,.86f,WHITE,"Confirm");if(folder_cursor==-1)outline(710,475,178,35);}
 }
 static void folder_input(unsigned p){
     if(p&SCE_CTRL_CIRCLE){folder_mode=0;return;}
     if(folder_mode==1){if(p&SCE_CTRL_UP)folder_cursor=clamp(folder_cursor-1,folder_n);if(p&SCE_CTRL_DOWN)folder_cursor=clamp(folder_cursor+1,folder_n);if(p&SCE_CTRL_CROSS){if(!folder_cursor&&folder_n>=FOLDER_MAX)return;folder_edit(folder_cursor-1,folder_seed);}return;}
     if(folder_mode==4||folder_mode==5){
         if(p&SCE_CTRL_UP)folder_cursor=clamp(folder_cursor-1,folder_mode==5?1:2);if(p&SCE_CTRL_DOWN)folder_cursor=clamp(folder_cursor+1,folder_mode==5?1:2);
-        if(p&SCE_CTRL_CROSS){if(folder_mode==4){if(folder_cursor==0)folder_edit(folder_current,-1);else if(folder_cursor==1){folder_mode=5;folder_cursor=1;}else folder_mode=0;}else{if(!folder_cursor){memmove(folders+folder_current,folders+folder_current+1,(folder_n-folder_current-1)*sizeof folders[0]);folder_n--;folder_save();home_rebuild();if(folder_origin==LIBRARY)rebuild_library();}folder_mode=0;}}return;}
+        if(p&SCE_CTRL_CROSS){if(folder_mode==4){if(folder_cursor==0)folder_edit(folder_current,-1);else if(folder_cursor==1){folder_mode=5;folder_cursor=1;}else folder_mode=0;}else{if(!folder_cursor){memmove(folders+folder_current,folders+folder_current+1,(folder_n-folder_current-1)*sizeof folders[0]);folder_n--;if(!folder_save()){folder_n=0;folder_load();}home_rebuild();if(folder_origin==LIBRARY)rebuild_library();}folder_mode=0;}}return;}
     int editing=folder_mode==2,total=editing?count:folder_members(folder_current);if(!total)return;
     if(editing&&(p&SCE_CTRL_TRIANGLE)){folder_keyboard();return;}if(editing&&(p&SCE_CTRL_START)){folder_commit();return;}
     if(p&SCE_CTRL_UP){if(editing&&folder_cursor==-1)folder_cursor=total-1;else if(editing&&folder_cursor<4)folder_cursor=-2;else folder_cursor=clamp(folder_cursor-4,total-1);}

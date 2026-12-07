@@ -94,6 +94,7 @@ static struct {char name[64];int n;char ids[MAX_APPS][10];} folders[FOLDER_MAX];
 static int folder_n,folder_mode,folder_current,folder_cursor,folder_origin,folder_seed=-1,folder_ime,folder_draft[MAX_APPS];
 static char folder_name[64];
 static int folder_of(int ix);
+static void folder_reindex(void);
 static int folder_index(int ix){int f=ix-count-FOLDER_BASE;return f>=0&&f<folder_n?f:-1;}
 static int find_app(const char *id);
 static void folder_begin(int seed);
@@ -415,7 +416,7 @@ static int recent_order(const App *a,const App *b){
     return name_order(a,b);
 }
 static void home_rebuild(void){
-    int keep=selected;home_count=count;
+    int keep=selected;folder_reindex();home_count=count;
     for(int i=0;i<count;i++)home_items[i]=i;
     for(int i=1;i<count;i++){
         int v=home_items[i],j=i;
@@ -1322,7 +1323,7 @@ static long long trophy_home_total=-1;
 static void presence_dot(float x,float y){
     if(profile!=1||atomic_load(&social_ready)<=0||atomic_load(&social_state_rc)<0)return;
     int st=atomic_load(&social_state);if(st==3)vita2d_draw_fill_circle(x,y+ui_y,4,opacity(C(103,195,255,255)));
-    else if(st==0||st==1){vita2d_draw_fill_circle(x,y+ui_y,4,opacity(C(160,177,195,255)));}
+    /* Unknown/transitional states never produce a false online indicator. */
 }
 static void topbar(void){
     char clock[32]="--:--";time_t now=time(NULL);struct tm *tm=localtime(&now);
@@ -1624,7 +1625,7 @@ static void list_draw(void){
         float a=ui_alpha;ui_alpha=a*(1.f-collapse);
         text(79,150,.75f,LIGHT,"This PS Vita");
         if(cat_focus&&!sort_open){float yy=roundf(162+lib_rail_focus*42);outline(69,yy,172,42);}
-        int counts[4]={count,0,0,folder_n};for(int i=0;i<count;i++){if(apps[i].kind==GAMES)counts[1]++;else counts[2]++;}
+        int counts[4]={count,0,0,0};for(int f=0;f<folder_n;f++)if(folder_members(f))counts[3]++;for(int i=0;i<count;i++){if(apps[i].kind==GAMES)counts[1]++;else counts[2]++;}
         for(int i=0;i<4;i++){float y=162+i*42;char num[16];snprintf(num,sizeof num,"%d",counts[i]);text(112,y+28,.77f,WHITE,cats[folder_cat_slot(i)]);text(231-vita2d_pgf_text_width(font,.68f,num),y+28,.68f,WHITE,num);}
         ui_alpha=a;
         /* Search is not drawn as a dead control; purchased/PS Plus not shown without native entitlements. */
@@ -1917,6 +1918,7 @@ int main(void){
         if(start>=next_plugin_check){next_plugin_check=start+500000;
             if(ob_take_return()){
                 if(egg_kind)egg_finish();
+                folder_mode=0;if(folder_ime)sceImeDialogAbort();
                 if(zone==VIDEO_VIEW){media_video_pending=-1;movie_close();}
                 home_pos=1;news_build();move_zone(HOME);page_from=HOME;page_age=1.f;home_sync();log_event("plugin return: direct home");
             }
