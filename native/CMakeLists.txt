@@ -16,6 +16,7 @@ target_link_libraries(orbis vita2d freetype png jpeg z m
   SceAppMgr_stub SceTouch_stub ScePower_stub SceRtc_stub
   SceKernelThreadMgr_stub SceNet_stub SceHttp_stub SceSsl_stub SceNpManager_stub SceNpBasic_stub SceAudio_stub SceCamera_stub SceAvPlayer_stub SceVideodec_stub SceAudiodec_stub SceSqlite_stub vorbisfile vorbis ogg m)
 add_executable(orbisboot plugin/main.c)
+set_target_properties(orbisboot PROPERTIES LINK_FLAGS "-nostartfiles -Wl,-e,module_start")
 target_link_libraries(orbisboot SceLibKernel_stub SceKernelThreadMgr_stub SceAppMgr_stub SceIofilemgr_stub SceCtrl_stub)
 vita_create_self(VitaOrbisBoot.suprx orbisboot CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/plugin/exports.yml)
 vita_create_self(eboot.bin orbis UNSAFE)

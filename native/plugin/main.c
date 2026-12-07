@@ -24,10 +24,12 @@ static int loop(SceSize n,void *arg){
         sceKernelDelayThread(250000);unsigned b=held();
         if((b&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))==(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))session_off=1;
         if(exists(DIR "/boot.disabled")||session_off)continue;
-        if(exists(DIR "/boot.exit")){armed=waiting=returning=0;tracked_pid=-1;stable=0;seen_orbis=0;}
+        int explicit_exit=exists(DIR "/boot.exit");
+        if(explicit_exit){armed=waiting=returning=0;tracked_pid=-1;stable=0;seen_orbis=0;}
         SceInt32 ids[16]={0};if(sceAppMgrGetRunningAppIdListForShell(ids,16)<0)continue;
         char fg[16]={0};SceUID fgpid=-1;int known=ids[0]&&name_for(ids[0],fg,&fgpid);
         if(!known)continue; /* never guess that no result means LiveArea */
+        if(explicit_exit){if(strcmp(fg,TITLE))sceIoRemove(DIR "/boot.exit");continue;}
         if(!strcmp(fg,TITLE)){
             if(!exists(DIR "/boot.exit")){armed=1;seen_orbis=1;returning=0;}
             waiting=stable=0;tracked_pid=-1;continue;
@@ -40,7 +42,7 @@ static int loop(SceSize n,void *arg){
         int busy=0;for(int j=0;j<16&&ids[j];j++){char name[16];SceUID p;if(!name_for(ids[j],name,&p)){busy=1;break;}if(app(name)||!strcmp(name,TITLE)){busy=1;break;}}
         if(busy){stable=0;continue;}
         /* If Orbis itself was closed/crashed, never relaunch it blindly. */
-        if(seen_orbis&&tracked_pid<0){armed=0;continue;}
+        if(seen_orbis&&tracked_pid<0){if(++stable>=12){armed=0;stable=0;}continue;}
         if(++stable<4)continue;stable=0;
         if(b&SCE_CTRL_SELECT){armed=0;note("redirect skipped");continue;}
         if(!exists("ux0:app/" TITLE "/eboot.bin")||exists(DIR "/boot.exit")){armed=0;continue;}

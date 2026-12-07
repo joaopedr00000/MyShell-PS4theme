@@ -27,9 +27,11 @@ static int ob_own_line(const char *s,size_t n){
     const char *a="ur0:tai/VitaOrbisBoot.suprx",*b="ur0:/tai/VitaOrbisBoot.suprx";
     return (n==strlen(a)&&!memcmp(s,a,n))||(n==strlen(b)&&!memcmp(s,b,n));
 }
+static int ob_cached=-1;
 static int ob_installed(void){
+    if(ob_cached>=0)return ob_cached;
     const char *p=ob_config();size_t n=0;char *b=p?ob_read(p,&n,128*1024):NULL;int ok=0;
-    if(b){for(char *s=b;*s;){char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);if(ob_own_line(s,l)){ok=1;break;}s+=l;}free(b);}return ok&&ob_exists(OB_PLUGIN);
+    if(b){for(char *s=b;*s;){char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);if(ob_own_line(s,l)){ok=1;break;}s+=l;}free(b);}return ob_cached=ok&&ob_exists(OB_PLUGIN);
 }
 static int ob_edit(int install){
     const char *path=ob_config();if(!path)return 0;
@@ -67,6 +69,7 @@ static void ob_change(int install){
         else if(!ob_write(OB_PLUGIN,b,n)){free(b);sceIoRemove(OB_PLUGIN);snprintf(status,sizeof status,"Plugin copy failed");return;}
         free(b);
     }
+    ob_cached=-1;
     if(!ob_edit(install)){snprintf(status,sizeof status,"taiHEN config edit failed; plugin disabled");return;}
     if(install){sceIoRemove(OB_EXIT);sceIoRemove(OB_RETURN);sceIoRemove(OB_DISABLED);if(ob_exists(OB_DISABLED)){snprintf(status,sizeof status,"Plugin remains disabled");return;}}
     else {sceIoRemove(OB_PLUGIN);sceIoRemove(OB_EXIT);sceIoRemove(OB_RETURN);}
