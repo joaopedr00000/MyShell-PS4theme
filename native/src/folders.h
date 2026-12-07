@@ -21,7 +21,7 @@ static void folder_tile(int f,float x,float y,float size){
     box(x,y,size,size,C(9,42,112,255));int shown=0;
     /* PS4 reference: three content thumbnails and a folder symbol in bottom right. */
     for(int i=0;i<count&&shown<3;i++)if(folder_of(i)==f){float w=size*.47f,xx=x+size*.025f+(shown%2)*size*.49f,yy=y+size*.025f+(shown/2)*size*.49f;vita2d_texture *tex=icon_for(i);if(tex)fit_art(tex,xx,yy,w,w,1);else glyph(I_APP,xx+w*.2f,yy+w*.2f,w*.6f,LIGHT);shown++;}
-    float xx=x+size*.61f,yy=y+size*.71f,w=size*.28f;box(xx,yy,w,w*.54f,WHITE);box(xx,yy-w*.12f,w*.42f,w*.16f,WHITE);
+    float xx=x+size*.61f,yy=y+size*.71f,w=size*.28f;ref_button(RB_FOLDER,xx,yy-w*.14f,w,w*.72f);
 }
 static void folder_art_add(int ix,unsigned char *keep,int *queue,int *n){if(ix>=0&&ix<count&&!keep[ix]&&*n<24){keep[ix]=1;queue[(*n)++]=ix;}}
 static void folder_art_wanted(unsigned char *keep,int *queue,int *n){

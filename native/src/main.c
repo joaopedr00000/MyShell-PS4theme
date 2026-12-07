@@ -988,7 +988,9 @@ static void arc(Glyph *g,float x,float y,float r,float a,float b,int n){
 static void rect_g(Glyph *g,float x,float y,float w,float h){
     float p[]={x,y,x+w,y,x+w,y+h,x,y+h};poly(g,p,4,1);
 }
+#include "reference_buttons.h"
 static void glyph(int id,float x,float y,float size,unsigned color){
+    if(id==I_CROSS||id==I_CIRCLE||id==I_TRIANGLE){ref_button(id==I_CROSS?RB_CROSS:id==I_CIRCLE?RB_CIRCLE:RB_TRIANGLE,x,y,size,size);return;}
     Glyph g={.x=x,.y=y+ui_y,.k=size/24.f,.color=opacity(color)};
     #define L(a,b,c,d) stroke(&g,a,b,c,d)
     #define R(a,b,c,d) rect_g(&g,a,b,c,d)
@@ -1192,29 +1194,52 @@ static int fetch_avatar(const char *url,const char *dest){return fetch_resource(
 
 static int avatar_worker(SceSize n,void *arg){
     (void)n;(void)arg;
-    if(sceSysmoduleLoadModule(SCE_SYSMODULE_NP)>=0)account_name_psn();
     if(decode_avatar(DATA "/avatar.png")){atomic_store(&avatar_result,2);return 0;}
-    char url[520],cache[128];
-    if(avatar_url(url,sizeof url)){snprintf(cache,sizeof cache,DATA "/avatar-%08X.png",url_hash(url));if(decode_avatar(cache)){atomic_store(&avatar_result,3);return 0;}}
+    char url[520],cache[128],tmp[144];
+    int rc=-2;
+    for(int attempt=0;attempt<3&&!atomic_load(&avatar_cancel);attempt++){
+        if(avatar_url(url,sizeof url)){
+            snprintf(cache,sizeof cache,DATA "/avatar-%08X.png",url_hash(url));
+            if(decode_avatar(cache)){atomic_store(&avatar_result,3);return 0;}
+            snprintf(tmp,sizeof tmp,"%s.tmp",cache);
+            rc=fetch_avatar(url,tmp);
+            log_event("avatar download attempt=%d rc=%08X",attempt+1,(unsigned)rc);
+            if(!rc&&decode_avatar(tmp)){
+                sceIoRemove(cache);if(sceIoRename(tmp,cache)<0)sceIoRemove(tmp);
+                atomic_store(&avatar_result,4);return 0;
+            }
+            sceIoRemove(tmp);
+        }else log_event("avatar native profile URL unavailable attempt=%d",attempt+1);
+        if(attempt<2)for(int i=0;i<20&&!atomic_load(&avatar_cancel);i++)sceKernelDelayThread(100000);
+    }
     atomic_store(&avatar_result,-2);return 0;
 }
+static uint64_t avatar_retry_at;
+static int avatar_retries;
 static void avatar_start(void){
+    if(avatar_thread>=0||avatar_tex)return;
+    atomic_store(&avatar_result,0);
     avatar_thread=start_worker("orbisAvatar",avatar_worker);
+    if(avatar_thread<0){atomic_store(&avatar_result,-2);avatar_retry_at=ticks()+15000000ULL;}
     log_event("avatar worker=%08X",(unsigned)avatar_thread);flush_log();
 }
 static void avatar_poll(void){
-    static int handled=0;int res=atomic_load(&avatar_result);if(!res||handled)return;handled=1;
-    /* Identity is independent of the avatar cache and its success. */
-    if(res>0){
-        avatar_tex=vita2d_create_empty_texture(128,128);
-        if(avatar_tex){
-            unsigned char *p=vita2d_texture_get_datap(avatar_tex);unsigned stride=vita2d_texture_get_stride(avatar_tex);
-            if(p&&stride>=512)for(unsigned y=0;y<128;y++)memcpy(p+y*stride,avatar_rgba+y*512,512);
-            else {vita2d_free_texture(avatar_tex);avatar_tex=NULL;}
-            if(avatar_tex)vita2d_texture_set_filters(avatar_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
-        }
+    int res=atomic_load(&avatar_result);
+    if(!res)return;
+    if(avatar_thread>=0){sceKernelWaitThreadEnd(avatar_thread,NULL,NULL);sceKernelDeleteThread(avatar_thread);avatar_thread=-1;}
+    if(res>0&&!avatar_tex){
+        ArtJob a={0};a.w=128;a.h=128;a.pixels=avatar_rgba;
+        avatar_tex=upload_art(&a);
     }
-    log_event("avatar result=%08X texture=%d online_name=%d net_stage=%d net_rc=%08X",(unsigned)res,!!avatar_tex,!!avatar_name[0],atomic_load(&avatar_net_stage),(unsigned)atomic_load(&avatar_net_rc));
+    if(!avatar_tex&&avatar_retry_at==0)avatar_retry_at=ticks()+15000000ULL;
+    if(res!=-3){
+        log_event("avatar result=%08X texture=%d net_stage=%d net_rc=%08X",(unsigned)res,!!avatar_tex,atomic_load(&avatar_net_stage),(unsigned)atomic_load(&avatar_net_rc));
+        atomic_store(&avatar_result,-3);
+    }
+    if(!avatar_tex&&avatar_retries<2&&ticks()>=avatar_retry_at){avatar_retries++;avatar_retry_at=0;avatar_start();}
+}
+static void avatar_resume(void){
+    if(!avatar_tex&&avatar_thread<0){avatar_retries=0;avatar_retry_at=0;avatar_start();}
 }
 static void avatar_shutdown(void){
     atomic_store(&avatar_cancel,1);
@@ -1276,6 +1301,7 @@ static void social_shutdown(void){
     if(social_thread>=0){sceKernelWaitThreadEnd(social_thread,NULL,NULL);sceKernelDeleteThread(social_thread);social_thread=-1;}
 }
 static void ui_load(void){
+    ref_buttons_load();
     store_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/store_tile.png");
     news_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/news_tile.png");
     if(store_tile_tex)vita2d_texture_set_filters(store_tile_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
@@ -1288,7 +1314,7 @@ static void ui_load(void){
     }
     log_event("ui textures=%d/20",loaded);
 }
-static void ui_free(void){if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
+static void ui_free(void){ref_buttons_free();if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
 static void ui_icon(int id,float x,float y,float size){
     if(ui_tex[id])fit_art(ui_tex[id],x,y,size,size,0);
     else {const char *fallback[]={"+","i","Friends","Msg","Trophy","Settings","Power","","Library","Communities","Events","Party","L","R","Gallery","Store","What’s New","WWW","Media","Playroom"};if(id!=7)centered(x+size/2,y+size*.75f,.62f,WHITE,fallback[id]);}
@@ -1314,6 +1340,9 @@ static void shoulder_hint(float x,float y,const char *key,const char *label){
     text(x+39,y+21,.72f,WHITE,label);
 }
 static void draw_home_footer(void){
+    if(zone==HOME&&folder_index(selected)>=0&&!folder_inline()&&!option_open){
+        box(0,480,960,1,C(150,200,255,110));ref_button(RB_START,54,488,35,13);centered(71.5f,498,.46f,WHITE,"START");text(94,500,.76f,WHITE,"Options Menu");user_footer(480);return;
+    }
     if(footer_mix<=.001f)return;
     float a=ui_alpha,m=smooth01(footer_mix);ui_alpha*=m;
     float y=544-64*m;
@@ -1325,7 +1354,7 @@ static void draw_home_footer(void){
             ui_alpha=a*m*(.22f+.78f*pulse);
             int shape=((int)(footer_age*3.0f)+i)%4;
             if(loading_tex[shape])fit_art(loading_tex[shape],454+i*17-sz/2,415-sz/2,sz,sz,0);
-            else glyph(shape==0?I_GRID:shape==1?I_TRIANGLE:shape==2?I_CROSS:I_CIRCLE,454+i*17-sz/2,415-sz/2,sz,WHITE);
+            else ref_button(shape==0?RB_SQUARE:shape==1?RB_TRIANGLE:shape==2?RB_CROSS:RB_CIRCLE,454+i*17-sz/2,415-sz/2,sz,sz);
         }
     }
     ui_alpha=a;
@@ -1420,8 +1449,7 @@ static void tile(int ix,float x,float y,float size,int active){
         float h=roundf(size*.22f);box(x,y+size,size,h,C(5,76,191,255));
         outline(x,y,size,size+h);
         float cx=x+size*.5f,cy=y+size+h*.47f;
-        box(cx-2,cy-7,4,7,WHITE);
-        for(int r=0;r<9;r++)box(cx-6+r*.65f,cy+r,12-r*1.3f,1,WHITE);
+        ref_button(RB_DOWN,cx-7,cy-9,14,18);
     }else if(active){
         float h=roundf(size*.22f);outline(x,y,size,size+h);
         box(x,y+size,size,h,C(5,76,191,255));
@@ -1509,8 +1537,8 @@ static void settings_menu_icon(int i,float x,float y){
 }
 static void settings_ref_footer(void){
     box(0,480,960,1,C(157,203,255,66));
-    glyph(I_CIRCLE,48,487,17,LIGHT);glyph(I_CROSS,48,487,17,C(129,179,255,255));text(67,500,.76f,WHITE,"Enter");
-    glyph(I_CIRCLE,128,487,17,C(244,111,83,255));text(149,500,.76f,WHITE,"Back");user_footer(480);
+    ref_button(RB_CROSS,48,487,17,17);text(67,500,.76f,WHITE,"Enter");
+    ref_button(RB_CIRCLE,128,487,17,17);text(149,500,.76f,WHITE,"Back");user_footer(480);
 }
 static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,7};return n[g];}
 static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
@@ -1683,11 +1711,7 @@ static void list_draw(void){
             box(521,75,17,10,C(0,13,56,210));
             box(521,85,18,1,edge);box(538,75,1,10,edge);
             /* 1 px stroke at native 960x544. */
-            unsigned tri=C(75,222,193,255);
-            box(529,76,2,1,tri);box(528,77,1,1,tri);box(531,77,1,1,tri);
-            box(527,78,1,1,tri);box(532,78,1,1,tri);
-            box(526,79,1,1,tri);box(533,79,1,1,tri);
-            box(526,80,8,1,tri);
+            ref_button(RB_TRIANGLE,525,75,10,10);
         }
         text(cat_focus?530:549,95,.70f,WHITE,sortlabel);
         for(int i=0;i<6;i++){box(868+i,87+i,1,1,LIGHT);box(879-i,87+i,1,1,LIGHT);}
@@ -1960,7 +1984,7 @@ int main(void){
                 if(egg_kind)egg_finish();
                 folder_mode=0;if(folder_ime)sceImeDialogAbort();
                 if(zone==VIDEO_VIEW){media_video_pending=-1;movie_close();}
-                home_pos=1;news_build();move_zone(HOME);page_from=HOME;page_age=1.f;home_sync();log_event("plugin return: direct home");
+                home_pos=1;news_build();move_zone(HOME);page_from=HOME;page_age=1.f;home_sync();avatar_resume();log_event("plugin return: direct home profile=%d",profile);
             }
         }
         dt=fminf(.05f,fmaxf(.001f,elapsed/1000000.f));
