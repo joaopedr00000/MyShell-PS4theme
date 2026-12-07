@@ -1007,6 +1007,7 @@ static void rect_g(Glyph *g,float x,float y,float w,float h){
     float p[]={x,y,x+w,y,x+w,y+h,x,y+h};poly(g,p,4,1);
 }
 #include "reference_buttons.h"
+#include "settings_atlas.h"
 static void glyph(int id,float x,float y,float size,unsigned color){
     if(id==I_CROSS||id==I_CIRCLE||id==I_TRIANGLE){ref_button(id==I_CROSS?RB_CROSS:id==I_CIRCLE?RB_CIRCLE:RB_TRIANGLE,x,y,size,size);return;}
     Glyph g={.x=x,.y=y+ui_y,.k=size/24.f,.color=opacity(color)};
@@ -1319,7 +1320,7 @@ static void social_shutdown(void){
     if(social_thread>=0){sceKernelWaitThreadEnd(social_thread,NULL,NULL);sceKernelDeleteThread(social_thread);social_thread=-1;}
 }
 static void ui_load(void){
-    ref_buttons_load();
+    ref_buttons_load();settings_atlas_load();
     store_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/store_tile.png");
     news_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/news_tile.png");
     if(store_tile_tex)vita2d_texture_set_filters(store_tile_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
@@ -1332,7 +1333,7 @@ static void ui_load(void){
     }
     log_event("ui textures=%d/20",loaded);
 }
-static void ui_free(void){ref_buttons_free();if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
+static void ui_free(void){ref_buttons_free();if(settings_atlas)vita2d_free_texture(settings_atlas);if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
 static void ui_icon(int id,float x,float y,float size){
     if(ui_tex[id])fit_art(ui_tex[id],x,y,size,size,0);
     else {const char *fallback[]={"+","i","Friends","Msg","Trophy","Settings","Power","","Library","Communities","Events","Party","L","R","Gallery","Store","What’s New","WWW","Media","Playroom"};if(id!=7)centered(x+size/2,y+size*.75f,.62f,WHITE,fallback[id]);}
@@ -1572,11 +1573,7 @@ static const char *settings_groups[]={"Health and safety","Network","Themes","So
 static const int settings_map[SETTINGS_MENU_N]={100,0,101,6,116,7,102,103,104,105,106,117,119,107,108,109,110,111,112,4,113,120,114};
 static int settings_social_return;
 static const char *settings_menu_names[SETTINGS_MENU_N]={"User\x27s Guide","Data Handling/Health & Safety","Accessibility","PlayStation Network/Account Management","Network","Notifications","Users","Parental Controls","Application Saved Data Management","System Storage Management","System Software Update","Sound and Screen","Themes","Sharing and Broadcasts","PlayStation App Connection Settings","Remote Play Connection Settings","Video Playback Settings","Devices","Date and Time","Language","Power Save Settings","System","Initialization"};
-static void settings_menu_icon(int i,float x,float y){
-    static const int icons[]={1,1,5,2,17,1,2,5,8,8,5,3,14,3,17,18,18,19,1,1,6,5,5};
-    if(i==3&&profile==1&&avatar_tex)fit_art(avatar_tex,x-2,y-2,30,30,1);
-    else ui_icon(icons[i],x,y,26);
-}
+static void settings_menu_icon(int i,float x,float y){settings_sprite(i,x,y,26);}
 static float settings_list_scroll;
 /* Settings reference: 1352x782 -> 960x544, footer separator y=486.
  * Keep it independent from the transient home footer and within the safe area. */
@@ -1597,7 +1594,7 @@ static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,9
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 #include "gallery.h"
 static void setting_line(float x,float y,float width,const char *label,const char *value,int icon){
-    if(icon>=0)ui_icon(icon,x+7,y+6,22);
+    if(icon==24)settings_sprite(23,x+7,y+6,22);else if(icon>=0)ui_icon(icon,x+7,y+6,22);
     float label_scale=.86f;float available=width-(icon>=0?39:13)-18-(value?vita2d_pgf_text_width(font,.75f,tr(value))+22:0);while(label_scale>.55f&&vita2d_pgf_text_width(font,label_scale,tr(label))>available)label_scale-=.03f;text(x+(icon>=0?39:13),y+23,label_scale,WHITE,label);
     if(value){float tw=vita2d_pgf_text_width(font,.75f,tr(value));text(x+width-tw-16,y+23,.75f,LIGHT,value);}
     box(x,y+40,width,1,C(140,193,248,52));
@@ -1628,7 +1625,7 @@ static void settings_draw(void){
         else if(g==4){for(int i=0;i<LANG_COUNT;i++){labels[i]=lang_names[i];values[i]=i==language?"✓":NULL;}}
         else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install auto-start plugin";values[4]=ob_installed()?"Installed":"Off";labels[5]="Uninstall auto-start plugin";labels[6]="PS button opens VitaOrbis (Beta)";values[6]=ob_ps_enabled()&&ob_installed()?"On":"Off";}
         setting_selection(x,base+sub_focus*43.f,w);
-        for(int i=0;i<n;i++)setting_line(x,base+i*43.f,w,labels[i],values[i],-1);
+        for(int i=0;i<n;i++)setting_line(x,base+i*43.f,w,labels[i],values[i],24);
     }
 }
 #include "native_social.h"
