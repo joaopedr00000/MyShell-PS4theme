@@ -49,8 +49,8 @@ static void native_read_trophies(void){
     sqlite3_stmt *q=NULL;
     /* Full DB aggregate, independent of the 100-row display cap. */
     const char *totals[]={
-        "SELECT COALESCE(SUM(unlocked_trophy_num),0) FROM tbl_trophy_title WHERE status=0",
-        "SELECT COUNT(*) FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND t.status=0"
+        "SELECT COALESCE(SUM(unlocked_trophy_num),0) FROM tbl_trophy_title NOT INDEXED WHERE CAST(status AS INTEGER)=0",
+        "SELECT COUNT(*) FROM tbl_trophy_flag f NOT INDEXED JOIN tbl_trophy_title t NOT INDEXED ON t.id=f.title_id WHERE CAST(f.unlocked AS INTEGER)=1 AND CAST(t.status AS INTEGER)=0"
     };
     for(int i=0;i<2;i++){
         int trc=sqlite3_prepare_v2(db,totals[i],-1,&q,NULL);
@@ -58,14 +58,15 @@ static void native_read_trophies(void){
             const char *v=sql_text(q,0);char *end=NULL;errno=0;long long val=strtoll(v,&end,10);
             if(*v&&end&&!*end&&!errno&&val>=0)trophy_home_total=val;
         }
+        if(trophy_home_total<0)log_event("trophy aggregate query=%d rc=%d error=%s",i,trc,sqlite3_errmsg(db));
         if(q)sqlite3_finalize(q);q=NULL;
         if(trophy_home_total>=0)break;
     }
     log_event("trophy aggregate available=%d total=%lld",trophy_home_total>=0,trophy_home_total);
     const char *queries[]={
-        "SELECT title,progress,unlocked_trophy_num,trophy_num,unlocked_platinum_num,unlocked_gold_num,unlocked_silver_num,unlocked_bronze_num,npcommid FROM tbl_trophy_title WHERE status=0 ORDER BY title LIMIT 100",
-        "SELECT t.title,0,0,0,0,0,0,0,t.npcommid FROM tbl_trophy_title t WHERE t.status=0 ORDER BY t.title LIMIT 100",
-        "SELECT t.title,0,0,0,0,0,0,0,t.npcommid FROM tbl_trophy_title t ORDER BY t.title LIMIT 100"
+        "SELECT title,progress,unlocked_trophy_num,trophy_num,unlocked_platinum_num,unlocked_gold_num,unlocked_silver_num,unlocked_bronze_num,npcommid FROM tbl_trophy_title NOT INDEXED WHERE CAST(status AS INTEGER)=0 ORDER BY title COLLATE BINARY LIMIT 100",
+        "SELECT t.title,0,0,0,0,0,0,0,t.npcommid FROM tbl_trophy_title t NOT INDEXED WHERE CAST(t.status AS INTEGER)=0 ORDER BY t.title COLLATE BINARY LIMIT 100",
+        "SELECT t.title,0,0,0,0,0,0,0,t.npcommid FROM tbl_trophy_title t NOT INDEXED ORDER BY t.title COLLATE BINARY LIMIT 100"
     };
     int rc=-1,mode=-1;
     for(int i=0;i<3;i++){
@@ -91,8 +92,8 @@ static void native_read_trophies(void){
     if(q)sqlite3_finalize(q);q=NULL;if(!trophy_ok)trophy_count=0;
     if(mode!=0||!trophy_ok){trophy_schema(db,"tbl_trophy_title");trophy_schema(db,"tbl_trophy_flag");}
     const char *recent[]={
-        "SELECT f.title,t.title,f.time_unlocked,t.npcommid FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND t.status=0 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8",
-        "SELECT f.title,t.title,f.time_unlocked,t.npcommid FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8"
+        "SELECT f.title,t.title,f.time_unlocked,t.npcommid FROM tbl_trophy_flag f NOT INDEXED JOIN tbl_trophy_title t NOT INDEXED ON t.id=f.title_id WHERE CAST(f.unlocked AS INTEGER)=1 AND CAST(t.status AS INTEGER)=0 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked COLLATE BINARY DESC LIMIT 8",
+        "SELECT f.title,t.title,f.time_unlocked,t.npcommid FROM tbl_trophy_flag f NOT INDEXED JOIN tbl_trophy_title t NOT INDEXED ON t.id=f.title_id WHERE CAST(f.unlocked AS INTEGER)=1 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked COLLATE BINARY DESC LIMIT 8"
     };
     int recent_mode=-1;
     for(int i=0;i<2;i++){

@@ -14,6 +14,7 @@ static int media_request=-1,media_full,media_wanted=-1,media_completed=-1;
 static vita2d_texture *media_photo;
 static struct {int ix,stamp;vita2d_texture *tex;} media_thumbs[MEDIA_THUMBS];
 static int media_stamp,media_video_pending=-1;
+static char media_photo_mount[16];static int media_photo_mounted;
 static int lv_thumbnail(const char *path,uint64_t size,ArtJob *job);
 static int media_type(const char *p){const char *e=strrchr(p,'.');if(!e)return 0;
     if(!strcasecmp(e,".jpg")||!strcasecmp(e,".jpeg")||!strcasecmp(e,".png"))return 1;
@@ -21,18 +22,18 @@ static int media_type(const char *p){const char *e=strrchr(p,'.');if(!e)return 0
 static const char *media_name(int ix){const char *p=strrchr(media[ix].path,'/');return p?p+1:media[ix].path;}
 static void media_scan(const char *root,int album,int depth){
     if(depth>9||atomic_load(&media_stop)||media_n>=MEDIA_MAX)return;
-    SceUID d=sceIoDopen(root);if(d<0)return;
-    SceIoDirent e;
-    for(;;){memset(&e,0,sizeof e);if(atomic_load(&media_stop)||sceIoDread(d,&e)<=0)break;
+    SceUID d=sceIoDopen(root);if(d<0){if(depth<2)log_event("gallery directory open root=%s rc=%08X",root,(unsigned)d);return;}
+    int before=media_n,entries=0,readrc=0;SceIoDirent e;
+    for(;;){memset(&e,0,sizeof e);if(atomic_load(&media_stop)||(readrc=sceIoDread(d,&e))<=0)break;entries++;
         if(media_n>=MEDIA_MAX){media_limit_hit=1;break;}
         if(e.d_name[0]=='.'||strchr(e.d_name,'/')||strchr(e.d_name,':'))continue;
-        char p[384];int n=snprintf(p,sizeof p,"%s/%s",root,e.d_name);if(n<0||n>=(int)sizeof p)continue;
+        char p[384];int n=snprintf(p,sizeof p,"%s%s%s",root,root[strlen(root)-1]=='/'||root[strlen(root)-1]==':'?"":"/",e.d_name);if(n<0||n>=(int)sizeof p)continue;
         int a=album;if(!strcasecmp(e.d_name,"SCREENSHOT"))a=1;else if(!strcasecmp(e.d_name,"CAMERA"))a=2;
         if(SCE_S_ISDIR(e.d_stat.st_mode)){media_scan(p,a,depth+1);continue;}
         int t=media_type(p);if(t&&SCE_S_ISREG(e.d_stat.st_mode)&&e.d_stat.st_size>0){
             MediaEntry *m=&media[media_n++];snprintf(m->path,sizeof m->path,"%s",p);m->type=t;m->album=t==2?3:a;m->bytes=e.d_stat.st_size;
         }
-    }sceIoDclose(d);
+    }sceIoDclose(d);if(depth<2)log_event("gallery directory root=%s entries=%d added=%d read=%08X",root,entries,media_n-before,(unsigned)readrc);
 }
 static int media_cmp(const void *a,const void *b){return strcasecmp(((const MediaEntry*)a)->path,((const MediaEntry*)b)->path);}
 static int gallery_worker(SceSize n,void *arg){
@@ -40,8 +41,16 @@ static int gallery_worker(SceSize n,void *arg){
     while(!atomic_load(&media_stop)){
         int st=atomic_load(&media_state);
         if(st==1){media_n=media_limit_hit=0;
-            const char *roots[]={"ux0:/picture","ux0:/video","uma0:/picture","uma0:/video",DATA "/media"};
-            for(int i=0;i<5&&!atomic_load(&media_stop);i++)media_scan(roots[i],0,0);
+            const char *roots[]={"ux0:picture","ux0:video","uma0:picture","uma0:video","imc0:picture","imc0:video",DATA "/media"};
+            for(unsigned i=0;i<sizeof roots/sizeof roots[0]&&!atomic_load(&media_stop);i++){
+                int before=media_n;media_scan(roots[i],0,0);
+                if(i==0&&media_n==before){
+                    if(!media_photo_mounted){memset(media_photo_mount,0,sizeof media_photo_mount);int rc=sceAppMgrAppDataMount(100,media_photo_mount);log_event("gallery photo mount rc=%08X mount=%s",(unsigned)rc,media_photo_mount);if(rc>=0&&media_photo_mount[0])media_photo_mounted=1;}
+                    if(media_photo_mounted)media_scan(media_photo_mount,0,0);
+                    if(media_n==before)media_scan("photo0:",0,0);
+                }
+                if(media_n==before&&i<6){char alt[64];snprintf(alt,sizeof alt,"%.4s/%s",roots[i],roots[i]+4);media_scan(alt,0,0);}
+            }
             qsort(media,media_n,sizeof media[0],media_cmp);atomic_store(&media_state,2);
         }else if(st==3){
             memset(&media_job,0,sizeof media_job);media_job.bg=1;

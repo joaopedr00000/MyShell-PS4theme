@@ -845,6 +845,7 @@ static void update_layout(void){
     scroll_motion+=(velocity-scroll_motion)*(1-expf(-7.f*dt));
     if(fabsf(target-scroll)<.35f)scroll=target;
 }
+static void news_art_wanted(unsigned char *keep,int *queue,int *n);
 static void prepare_art(void){
     unsigned char keep[MAX_APPS]={0};
     int queue[24],n=0,wanted=-1;
@@ -857,6 +858,7 @@ static void prepare_art(void){
                 keep[ix]=1;if(ix!=selected&&n<24)queue[n++]=ix;
             }
         }
+        if(zone==DETAILS&&selected==count+SYS_NEWS)news_art_wanted(keep,queue,&n);
         if(game_art&&zone!=FUNCTIONS&&selected<count)wanted=selected;
     }else if(zone==SYSTEM_PAGE&&system_page==SYS_STORE){
         int first=(system_pos/8)*8;for(int i=first;i<store_count&&i<first+8;i++){int ix=store_items[i];keep[ix]=1;queue[n++]=ix;}
@@ -1405,6 +1407,7 @@ static void home_draw(void){
         }
         ui_alpha=a;
     }
+    if(zone==DETAILS&&selected==count+SYS_NEWS){if(page_age>=.36f)news_preview();ui_alpha=a;return;}
     ui_alpha=a*(1.f-.43f*function_mix);
     vita2d_set_clip_rectangle(0,64,960,544);vita2d_enable_clipping();
     for(int i=0;i<=home_count;i++){
@@ -1507,12 +1510,19 @@ static void news_build(void){
 /* What's New is a content area, not an application. Only show real records.
    Down moves focus into the activity tiles and scrolls; Up returns to the row. */
 static int news_activity_count(void){return install_count+earned_count+news_count+notice_count;}
+static void news_art_wanted(unsigned char *keep,int *queue,int *n){
+    int first=(news_scroll/3)*3;if(first>=3)first-=3;
+    for(int i=first;i<first+6&&i<news_activity_count();i++){
+        int ix=-1;if(i<install_count)ix=install_items[i];else if(i>=install_count+earned_count&&i<install_count+earned_count+news_count)ix=news_items[i-install_count-earned_count];
+        if(ix>=0&&ix<count&&!keep[ix]){keep[ix]=1;if(*n<24)queue[(*n)++]=ix;}
+    }
+}
 static void news_preview(void){
     int n=news_activity_count();if(!n)return;
     float a=ui_alpha;ui_alpha*=smooth01(focus_age/.20f);
     int expanded=zone==DETAILS;
     float top=fmaxf(120,content_y+tile_size[home_pos]+49);
-    int first=expanded?(news_scroll/3)*3:0;
+    int first=expanded?(news_scroll/3)*3:0;if(first>=3)first-=3;
     vita2d_set_clip_rectangle(0,(int)(top+ui_y),960,520);vita2d_enable_clipping();
     for(int i=first;i<n&&i<first+(expanded?6:3);i++){
         int k=i,ix=-1,icon=8;const char *title="",*detail="",*trophy_id=NULL;
@@ -1711,7 +1721,7 @@ static void input(unsigned p){
     if(zone==DETAILS&&selected==count+SYS_NEWS){
         int n=news_activity_count();
         if((p&SCE_CTRL_CIRCLE)||((p&SCE_CTRL_UP)&&news_scroll<3)){move_zone(HOME);return;}
-        if(n>0){if(p&SCE_CTRL_DOWN)news_scroll=clamp(news_scroll+3,n-1);if(p&SCE_CTRL_UP)news_scroll=clamp(news_scroll-3,n-1);if(p&SCE_CTRL_LEFT)news_scroll=clamp(news_scroll-1,n-1);if(p&SCE_CTRL_RIGHT)news_scroll=clamp(news_scroll+1,n-1);}
+        if(n>0){if(p&SCE_CTRL_DOWN){if(news_scroll+3<n)news_scroll+=3;else if(news_scroll/3<(n-1)/3)news_scroll=n-1;}else if(p&SCE_CTRL_UP)news_scroll=clamp(news_scroll-3,n-1);else if((p&SCE_CTRL_LEFT)&&news_scroll%3>0)news_scroll--;else if((p&SCE_CTRL_RIGHT)&&news_scroll%3<2&&news_scroll+1<n)news_scroll++;}
         return;
     }
     if(p&SCE_CTRL_CIRCLE){if(zone==HOME)return;if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}if(zone==LIBRARY)move_zone(library_parent);else if(zone==SAFETY_MENU)move_zone(SETTINGS);else if(zone==SETTINGS_SUB)move_zone(SETTINGS);else if(zone==SETTINGS||zone==POWER_MENU||zone==SOCIAL_PAGE)move_zone(FUNCTIONS);else move_zone(HOME);return;}
@@ -1784,7 +1794,7 @@ static void input(unsigned p){
         if(old!=selected)log_event("selection id=%s",selected<count?apps[selected].id:system_names[selected-count]);
         if((p&(SCE_CTRL_START))&&selected<count){option_library=0;option_app=selected;option_open=1;option_pos=0;return;}
         if(p&SCE_CTRL_UP)move_zone(zone==DETAILS?HOME:FUNCTIONS);
-        if((p&SCE_CTRL_DOWN)&&(selected<count||selected==count+SYS_NEWS)){if(selected==count+SYS_NEWS){news_scroll=0;news_build();}move_zone(DETAILS);return;}
+        if((p&SCE_CTRL_DOWN)&&(selected<count||selected==count+SYS_NEWS)){if(selected==count+SYS_NEWS){news_scroll=0;}move_zone(DETAILS);return;}
         if((p&SCE_CTRL_CROSS)&&selected!=count+SYS_NEWS)launch();
     }
 }

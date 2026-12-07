@@ -46,6 +46,8 @@ static void trophy_art_load(void){
     trophy_canonical(id,canonical);
     snprintf(cache,sizeof cache,DATA "/trophy-art/%s.png",canonical);
     if(trophy_try_image(cache)){trophy_art_job.rc=1;return;}
+    snprintf(cache,sizeof cache,DATA "/trophy-art/%s.jpg",canonical);
+    if(trophy_try_image(cache)){trophy_art_job.rc=1;return;}
     const char *variants[]={id,canonical};
     const char *files[]={"conf/ICON0.PNG","ICON0.PNG","conf/icon0.png","icon0.png"};
     for(int i=0;i<2;i++)for(int j=0;j<4;j++){
@@ -57,7 +59,10 @@ static void trophy_art_load(void){
     snprintf(path,sizeof path,DATA "/trophy-art/%s.tmp.png",canonical);
     rc=fetch_resource(url,path,&trophy_art_stop,2*1024*1024,0);
     if(rc){trophy_art_job.rc=rc;return;}
-    if(!trophy_try_image(path)){sceIoRemove(path);trophy_art_job.rc=-34;return;}
+    unsigned char sig[8]={0};FILE *f=fopen(path,"rb");if(f){fread(sig,1,sizeof sig,f);fclose(f);}
+    if(sig[0]==0xff&&sig[1]==0xd8){char jpg[272];snprintf(jpg,sizeof jpg,DATA "/trophy-art/%s.tmp.jpg",canonical);sceIoRemove(jpg);if(sceIoRename(path,jpg)==0)snprintf(path,sizeof path,"%s",jpg);}
+    snprintf(cache,sizeof cache,DATA "/trophy-art/%s.%s",canonical,sig[0]==0xff&&sig[1]==0xd8?"jpg":"png");
+    if(!trophy_try_image(path)){log_event("trophy image decode failed magic=%02x%02x%02x%02x",sig[0],sig[1],sig[2],sig[3]);sceIoRemove(path);trophy_art_job.rc=-34;return;}
     /* Decode successfully before publishing cache. */
     sceIoRemove(cache);if(sceIoRename(path,cache)<0)sceIoRemove(path);
     trophy_art_job.rc=3;
