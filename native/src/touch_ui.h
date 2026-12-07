@@ -3,7 +3,7 @@
  * release-only taps, exclusive ownership during gesture. VitaOrbis adds
  * filtered velocity and bounded kinetic scrolling without UI overlays. */
 enum { TD_NONE,TD_HOME,TD_FUNCTION,TD_NEWS,TD_LIBRARY,TD_GALLERY,TD_LIST,TD_STORE,TD_INFO,TD_PHOTO };
-static struct {int down,drag,axis,mode,z,sub,blocked;float sx,sy,x,y,v,carry;uint64_t stamp;} tg;
+static struct {int down,drag,axis,mode,z,sub,blocked;float sx,sy,x,y,v,carry;uint64_t stamp,began;} tg;
 static int hit(float x,float y,float a,float b,float w,float h){return x>=a&&x<a+w&&y>=b&&y<b+h;}
 static void touch_reset(void){memset(&tg,0,sizeof tg);touch_home_manual=0;}
 static int touch_sub(void){return zone==SYSTEM_PAGE?system_page:zone==SOCIAL_PAGE?social_page:zone==SETTINGS_SUB?settings_group:0;}
@@ -11,8 +11,10 @@ static void touch_home_set(float f){
     touch_home_index=fmaxf(0,fminf((float)home_count,f));home_pos=clamp((int)roundf(touch_home_index),home_count);home_sync();touch_home_manual=1;
 }
 static void touch_func(int i){function=clamp(i,FUNC_COUNT-1);if(zone!=FUNCTIONS)move_zone(FUNCTIONS);input(SCE_CTRL_CROSS);}
-static void touch_tap(float x,float y){
+static void touch_tap(float x,float y,int held){
     if(launch_pending>=0)return;
+    if(held&&zone!=HOME&&zone!=LIBRARY)return;
+    if(held&&(option_open||sort_open))return;
     if(option_open){float bx=960-286*smooth01(option_mix);if(x<bx){input(SCE_CTRL_CIRCLE);return;}for(int i=0;i<7;i++)if(hit(x,y,bx+13,105+i*47,260,42)){option_pos=i;input(SCE_CTRL_CROSS);return;}return;}
     if(zone==LIBRARY&&sort_open){for(int i=0;i<4;i++)if(hit(x,y,528,138+i*38,354,35)){sort_choice=i;input(SCE_CTRL_CROSS);return;}input(SCE_CTRL_CIRCLE);return;}
     if(zone==WELCOME){input(SCE_CTRL_CROSS);return;}
@@ -34,7 +36,8 @@ static void touch_tap(float x,float y){
             if(!hit(x,y,tx,content_y,sz,sz+(i==home_pos&&zone!=FUNCTIONS?sz*.22f:0)))continue;
             if(zone==FUNCTIONS)move_zone(HOME);
             int same=i==home_pos;home_pos=i;home_sync();
-            if(selected==count+SYS_NEWS){if(same)input(SCE_CTRL_DOWN);}
+            if(held){if(selected<count)input(SCE_CTRL_START);}
+            else if(selected==count+SYS_NEWS){if(same)input(SCE_CTRL_DOWN);}
             else if(same)input(SCE_CTRL_CROSS);
             return;
         }return;
@@ -47,7 +50,7 @@ static void touch_tap(float x,float y){
         if(y<122)return;
         int col=(int)floorf((x-gx)/step),row=(int)floorf((y-125+sc)/rs),i=row*LIB_COLS+col;
         if(col>=0&&col<LIB_COLS&&row>=0&&i<lib_count&&hit(x,y,roundf(gx+col*step),roundf(125+row*rs-sc),roundf(cw),roundf(ih))){
-            int same=!cat_focus&&lib_pos==i;cat_focus=0;lib_pos=i;if(same)input(SCE_CTRL_CROSS);
+            int same=!cat_focus&&lib_pos==i;cat_focus=0;lib_pos=i;if(held)input(SCE_CTRL_START);else if(same)input(SCE_CTRL_CROSS);
         }return;
     }
     if(zone==SETTINGS||zone==SETTINGS_SUB){
@@ -55,8 +58,7 @@ static void touch_tap(float x,float y){
         for(int i=0;i<n;i++)if(hit(x,y,144,91+i*43,698,40)){
             if(zone==SETTINGS){setting=i;input(SCE_CTRL_CROSS);}
             else {int same=settings_item==i;settings_item=i;
-                if(settings_group==3&&(i==1||i==3)){int *v=i==1?&music_volume:&sfx_volume;if(x>=620){*v=clamp((int)roundf((x-620)*100/194),100);music_save();}}
-                else if(settings_group!=5||i<4||same)input(SCE_CTRL_CROSS);
+                if(settings_group!=5||i<4||same)input(SCE_CTRL_CROSS);
             }return;
         }return;
     }
@@ -89,11 +91,11 @@ static void touch_tap(float x,float y){
     }
 }
 static int touch_mode(float x,float y,int axis){
-    if(option_open||sort_open)return TD_NONE;
+    if(option_open||sort_open||x<24)return TD_NONE;
     if(zone==HOME){if(axis==1&&y>=64&&y<465)return TD_HOME;return TD_NONE;}
     if(zone==FUNCTIONS)return axis==1?TD_FUNCTION:TD_NONE;
     if(zone==DETAILS&&selected==count+SYS_NEWS)return TD_NEWS;
-    if(zone==LIBRARY)return x>=130?TD_LIBRARY:TD_NONE;
+    if(zone==LIBRARY)return x>=295-151*smooth01(lib_collapse)-3&&y>=122?TD_LIBRARY:TD_NONE;
     if(zone==GALLERY&&!media_albums&&atomic_load(&media_state)!=1)return TD_GALLERY;
     if(zone==SOCIAL_PAGE&&(social_page==0||social_page==1||social_page==4)&&axis==2)return TD_LIST;
     if(zone==SYSTEM_PAGE&&system_page==SYS_STORE&&x<224&&axis==2)return TD_STORE;
@@ -125,7 +127,7 @@ static int touch_update(unsigned press){
     if(press&&!tg.down&&!down){touch_reset();return 0;}
     if(down){
         float x=data.report[0].x*960.f/1920.f,y=data.report[0].y*544.f/1088.f;
-        if(!tg.down){int was_moving=fabsf(tg.v)>35;touch_reset();tg.down=1;tg.blocked=was_moving||data.reportNum!=1;tg.sx=tg.x=x;tg.sy=tg.y=y;tg.stamp=now;tg.z=zone;tg.sub=touch_sub();return 1;}
+        if(!tg.down){int was_moving=fabsf(tg.v)>35;touch_reset();tg.down=1;tg.blocked=was_moving||data.reportNum!=1;tg.sx=tg.x=x;tg.sy=tg.y=y;tg.stamp=tg.began=now;tg.z=zone;tg.sub=touch_sub();return 1;}
         if(data.reportNum!=1||tg.z!=zone||tg.sub!=touch_sub()){tg.blocked=1;tg.drag=1;tg.v=0;touch_home_manual=0;return 1;}
         float dx=x-tg.x,dy=y-tg.y,sec=fmaxf(.001f,fminf(.10f,(now-tg.stamp)/1000000.f));
         if(!tg.drag&&!tg.blocked&&(fabsf(x-tg.sx)>10||fabsf(y-tg.sy)>10)){
@@ -139,8 +141,9 @@ static int touch_update(unsigned press){
     if(tg.down){
         tg.down=0;
         if(tg.z!=zone||tg.sub!=touch_sub()||tg.blocked){touch_reset();return 1;}
-        if(!tg.drag){float x=tg.sx,y=tg.sy;touch_reset();touch_tap(x,y);return 1;}
+        if(!tg.drag){float x=tg.sx,y=tg.sy;int held=now-tg.began>=600000;touch_reset();touch_tap(x,y,held);return 1;}
         if(!tg.mode){
+            if(tg.sx<24&&tg.x-tg.sx>85&&tg.axis==1){touch_reset();input(SCE_CTRL_CIRCLE);return 1;}
             float dy=tg.y-tg.sy;
             if(fabsf(dy)>65&&tg.axis==2){if(zone==HOME)input(dy>0?SCE_CTRL_UP:SCE_CTRL_DOWN);else if(zone==FUNCTIONS&&dy<0)input(SCE_CTRL_DOWN);}
             touch_reset();return 1;
