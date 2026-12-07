@@ -4,7 +4,7 @@
 typedef struct {char title[160],desc[160],date[48];int progress,earned,total,p,g,s,b;} NativeRow;
 static NativeRow notices[SYSTEM_LIMIT],trophies[SYSTEM_LIMIT],earned_recent[8];
 static int notice_count,trophy_count,earned_count,notice_ok,trophy_ok,earned_ok;
-static int native_top,community_notice;
+static int community_notice;
 static const char *sql_text(sqlite3_stmt *q,int c){const unsigned char *v=sqlite3_column_text(q,c);return v?(const char*)v:"";}
 static int sql_number(sqlite3_stmt *q,int c){return atoi(sql_text(q,c));}
 static void native_read_notices(void){
