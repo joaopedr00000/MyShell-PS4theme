@@ -104,6 +104,12 @@ static struct {char name[64];int n;char ids[MAX_APPS][10];} folders[FOLDER_MAX];
 static int folder_n,folder_mode,folder_current,folder_cursor,folder_origin,folder_seed=-1,folder_ime,folder_draft[MAX_APPS];
 static char folder_name[64];
 static float folder_expand,folder_slide,folder_child_scale[MAX_APPS];
+/* Virtual streaming collection: never written to folders.bin. */
+#define TV_COLLECTION (-2)
+static int tv_items[MAX_APPS],tv_count;
+static int home_collection(int ix);
+static void tv_rebuild(void);
+static int collection_member(int f,int ix);
 static int folder_inline(void){return folder_mode==3&&folder_origin==HOME;}
 static void folder_home_draw(void);
 static void folder_home_tick(void);
@@ -431,7 +437,7 @@ static int recent_order(const App *a,const App *b){
     return name_order(a,b);
 }
 static void home_rebuild(void){
-    int keep=selected;folder_reindex();home_count=count;
+    int keep=selected;folder_reindex();tv_rebuild();home_count=count;
     for(int i=0;i<count;i++)home_items[i]=i;
     for(int i=1;i<count;i++){
         int v=home_items[i],j=i;
@@ -871,7 +877,7 @@ static void update_layout(void){
     function_mix+=((zone==FUNCTIONS?1.f:0.f)-function_mix)*k;
     if(fabsf(function_mix-(zone==FUNCTIONS?1.f:0.f))<.002f)function_mix=zone==FUNCTIONS?1.f:0.f;
     float target_y=zone==FUNCTIONS?459:zone==DETAILS&&selected==count+SYS_NEWS?-95:zone==DETAILS?77:104;
-    if(zone==HOME&&folder_index(selected)>=0)target_y-=32*smooth01(folder_expand);
+    if(zone==HOME&&home_collection(selected)!=-1)target_y-=32*smooth01(folder_expand);
     float fy=zone==FUNCTIONS?368:55;
     content_y+=(target_y-content_y)*k;function_y+=(fy-function_y)*k;
     for(int i=0;i<11;i++)function_scale[i]+=((i==function?1.f:0.f)-function_scale[i])*k;
@@ -914,6 +920,7 @@ static void prepare_art(void){
         /* Library uses the stable blue theme, not unrelated game backgrounds. */
     }
     folder_art_wanted(keep,queue,&n);
+    if(launch_pending>=0&&launch_pending<count){wanted=launch_pending;if(!keep[wanted]&&n<24){keep[wanted]=1;queue[n++]=wanted;}}
     if(wanted!=bg_wanted){
         if(wanted>=0&&bg_wanted>=0&&now-bg_since<220000)bg_browse_until=now+280000;
         bg_wanted=wanted;bg_since=now;
@@ -1458,7 +1465,7 @@ static void tile(int ix,float x,float y,float size,int active){
     }else {
         int id=ix-count;if(id==SYS_STORE&&store_tile_tex)fit_art(store_tile_tex,x,y,size,size,1);else if(id==SYS_NEWS&&news_tile_tex)fit_art(news_tile_tex,x,y,size,size,1);else if(id>=0&&id<=SYS_CREATE_FOLDER)ui_icon(system_icons[id],x+size*.17f,y+size*.17f,size*.66f);
     }
-    if(active&&(ix==count+SYS_NEWS||folder_index(ix)>=0)){
+    if(active&&(ix==count+SYS_NEWS||home_collection(ix)!=-1)){
         float h=roundf(size*.22f);box(x,y+size,size,h,C(5,76,191,255));
         outline(x,y,size,size+h);
         float cx=x+size*.5f,cy=y+size+h*.47f;
@@ -1555,7 +1562,7 @@ static void home_draw(void){
         ui_alpha=a;
     }
     if(zone==DETAILS&&selected==count+SYS_NEWS&&page_age>=.36f)news_preview();
-    if(zone==HOME&&folder_index(selected)>=0)folder_home_draw();
+    if(zone==HOME&&home_collection(selected)!=-1)folder_home_draw();
 
 }
 #include "boot_manager.h"
@@ -1855,7 +1862,7 @@ static void launch(void){
         if(k==SYS_GALLERY){media_mode=0;gallery_enter();move_zone(GALLERY);}
         else if(k==SYS_STORE||k==SYS_BROWSER){offline_enter(k);move_zone(SYSTEM_PAGE);}
         else if(k==SYS_NEWS){return;}
-        else if(k==SYS_TV){ref_open(208);return;}
+        else if(k==SYS_TV){if(tv_count)folder_open(TV_COLLECTION);else ref_unavailable();return;}
         else if(k==SYS_NOW){ref_open(209);return;}
         else if(k==SYS_CREATE_FOLDER){folder_begin(-1);return;}
         else if(k==SYS_MEDIA||k==SYS_PLAYROOM){offline_enter(k);move_zone(SYSTEM_PAGE);}
@@ -2005,7 +2012,7 @@ static void input(unsigned p){
         if((p&SCE_CTRL_START)&&folder_index(selected)>=0){folder_options(folder_index(selected));return;}
         if((p&(SCE_CTRL_START))&&selected<count){option_library=0;option_app=selected;option_open=1;option_pos=0;return;}
         if(p&SCE_CTRL_UP)move_zone(zone==DETAILS?HOME:FUNCTIONS);
-        if((p&SCE_CTRL_DOWN)&&folder_index(selected)>=0){folder_open(folder_index(selected));return;}
+        if((p&SCE_CTRL_DOWN)&&home_collection(selected)!=-1){int f=home_collection(selected);if(f==TV_COLLECTION&&!tv_count)ref_unavailable();else folder_open(f);return;}
         if((p&SCE_CTRL_DOWN)&&(selected<count||selected==count+SYS_NEWS)){if(selected==count+SYS_NEWS){news_scroll=0;}move_zone(DETAILS);return;}
         if((p&SCE_CTRL_CROSS)&&selected!=count+SYS_NEWS)launch();
     }

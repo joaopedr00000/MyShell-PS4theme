@@ -33,7 +33,7 @@ static void touch_tap(float x,float y,int held){
                 news_scroll=i;return;
             }return;
         }
-        if(zone==HOME&&folder_index(selected)>=0&&!folder_mode&&y>=folder_child_y()&&y<folder_child_y()+110){int f=folder_index(selected),k=(int)((x-72)/105);if(x>=72&&k>=0&&k<folder_members(f)){folder_open(f);folder_cursor=k;return;}}
+        if(zone==HOME&&home_collection(selected)!=-1&&!folder_mode&&y>=folder_child_y()&&y<folder_child_y()+110){int f=home_collection(selected),k=(int)((x-72)/105);if(x>=72&&k>=0&&k<folder_members(f)){folder_open(f);folder_cursor=k;return;}}
         if(zone==HOME&&footer_mix>.8f&&y>=544-64*smooth01(footer_mix)){if(x<255)input(SCE_CTRL_LTRIGGER);else if(x<480)input(SCE_CTRL_RTRIGGER);return;}
         for(int i=0;i<=home_count;i++){
             float sz=tile_size[i],tx=72+tile_x[i]-scroll;

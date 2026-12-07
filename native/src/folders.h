@@ -3,7 +3,27 @@
 static int folder_owner[MAX_APPS];
 static void folder_reindex(void){for(int i=0;i<MAX_APPS;i++)folder_owner[i]=-1;for(int f=0;f<folder_n;f++)for(int j=0;j<folders[f].n;j++){int ix=find_app(folders[f].ids[j]);if(ix>=0&&folder_owner[ix]<0)folder_owner[ix]=f;}}
 static int folder_of(int ix){return ix>=0&&ix<count?folder_owner[ix]:-1;}
-static int folder_members(int f){int n=0;if(f>=0&&f<folder_n)for(int i=0;i<count;i++)if(folder_of(i)==f)n++;return n;}
+/* Known ID matches first, exact normalized installed titles second for forks.
+ * Source: Brewology VPK metadata, GameBrew, upstream VitaIPTV and VitaDB listing.
+ * Not a network catalog; no app is downloaded and no absent service is shown. */
+static int tv_match(const App *a){
+    static const char *const ids[]={"VTUB00001","GRVA00024","TWTC00001","LVTW00001","VIPTV0001","SWITCHFIN","GMCA00001","VPLEX0001"};
+    static const char *const names[]={"youtube","vitube","vitatube","vivotube","tubevita","netstream","twitch","twitchvita","twitchonvita","livevita","vitaiptv","switchfin","vitaplex","plenx","gmca","plex","jellyfin","ssplayer","sssplayer","wiliwili","netflix","crunchyroll","hulu"};
+    for(unsigned i=0;i<sizeof ids/sizeof ids[0];i++)if(!strcasecmp(a->id,ids[i]))return 1;
+    char key[128];int n=0;
+    for(const unsigned char *p=(const unsigned char*)a->name;*p&&n<127;p++)if(isalnum(*p))key[n++]=(char)tolower(*p);
+    key[n]=0;
+    for(unsigned i=0;i<sizeof names/sizeof names[0];i++)if(!strcmp(key,names[i]))return 1;
+    return 0;
+}
+static void tv_rebuild(void){
+    tv_count=0;for(int i=0;i<count;i++)if(tv_match(&apps[i]))tv_items[tv_count++]=i;
+    for(int i=1;i<tv_count;i++){int v=tv_items[i],j=i;while(j>0&&name_order(&apps[v],&apps[tv_items[j-1]])<0){tv_items[j]=tv_items[j-1];j--;}tv_items[j]=v;}
+    log_event("TV & Video installed count=%d",tv_count);
+}
+static int home_collection(int ix){return ix==count+SYS_TV?TV_COLLECTION:folder_index(ix);}
+static int collection_member(int f,int ix){return f==TV_COLLECTION?tv_match(&apps[ix]):folder_of(ix)==f;}
+static int folder_members(int f){if(f==TV_COLLECTION)return tv_count;int n=0;if(f>=0&&f<folder_n)for(int i=0;i<count;i++)if(folder_of(i)==f)n++;return n;}
 static void folder_load(void){
     FILE *fp=fopen(DATA "/folders.bin","rb");if(!fp)fp=fopen(DATA "/folders.bak","rb");if(!fp)return;unsigned magic=0;int n=0;
     if(fread(&magic,4,1,fp)==1&&magic==0x464f4c31&&fread(&n,sizeof n,1,fp)==1&&n>=0&&n<=FOLDER_MAX&&fread(folders,sizeof folders[0],n,fp)==(size_t)n){
@@ -25,8 +45,8 @@ static void folder_tile(int f,float x,float y,float size){
 }
 static void folder_art_add(int ix,unsigned char *keep,int *queue,int *n){if(ix>=0&&ix<count&&!keep[ix]&&*n<24){keep[ix]=1;queue[(*n)++]=ix;}}
 static void folder_art_wanted(unsigned char *keep,int *queue,int *n){
-    if(zone==HOME&&folder_index(selected)>=0&&(folder_inline()||!folder_mode)){
-        int f=folder_index(selected),total=folder_members(f);int start=folder_inline()&&folder_cursor>2?folder_cursor-2:0;
+    if(zone==HOME&&home_collection(selected)!=-1&&(folder_inline()||!folder_mode)){
+        int f=home_collection(selected),total=folder_members(f);int start=folder_inline()&&folder_cursor>2?folder_cursor-2:0;
         for(int k=start;k<total&&k<start+10;k++)folder_art_add(folder_nth(f,k),keep,queue,n);
         if(folder_inline())return;
     }
@@ -69,12 +89,12 @@ static void folder_commit(void){
     for(int k=0;k<folder_n;){if(folders[k].n){k++;continue;}memmove(folders+k,folders+k+1,(folder_n-k-1)*sizeof folders[0]);folder_n--;}
     if(!folder_save()){log_event("folder save failed");folder_n=0;folder_load();}folder_mode=0;home_rebuild();if(folder_origin==LIBRARY)rebuild_library();log_event("folder saved count=%d",n);
 }
-static int folder_nth(int f,int k){for(int i=0;i<count;i++)if(folder_of(i)==f){if(k--==0)return i;}return -1;}
+static int folder_nth(int f,int k){if(f==TV_COLLECTION)return k>=0&&k<tv_count?tv_items[k]:-1;for(int i=0;i<count;i++)if(folder_of(i)==f){if(k--==0)return i;}return -1;}
 static void folder_home_tick(void){
     float goal=folder_inline()?1.f:0.f;
     folder_expand+=(goal-folder_expand)*(1-expf(-12.f*dt));if(fabsf(goal-folder_expand)<.002f)folder_expand=goal;
-    if(zone!=HOME||folder_index(selected)<0)return;
-    int f=folder_index(selected),n=folder_members(f);float pos=0,target=0;
+    if(zone!=HOME||home_collection(selected)==-1)return;
+    int f=home_collection(selected),n=folder_members(f);float pos=0,target=0;
     static int previous=-1;if(f!=previous){memset(folder_child_scale,0,sizeof folder_child_scale);folder_slide=0;previous=f;}
     for(int k=0;k<n;k++){
         float q=folder_inline()&&k==folder_cursor?1:0;
@@ -86,15 +106,16 @@ static void folder_home_tick(void){
 }
 static float folder_child_y(void){return content_y+tile_size[home_pos]+tile_size[home_pos]*.22f+26;}
 static void folder_home_draw(void){
-    int f=folder_index(selected);if(f<0)return;
+    int f=home_collection(selected);if(f==-1)return;
     int n=folder_members(f);float a=ui_alpha,y=folder_child_y(),x=72-folder_slide;
     ui_alpha=a*smooth01(focus_age/.16f);
     vita2d_set_clip_rectangle(0,64,960,500);vita2d_enable_clipping();
-    for(int k=0,ix=0;ix<count&&k<n;ix++){if(folder_of(ix)!=f)continue;
-        float size=101+40*folder_child_scale[k];
-        if(x+size>=0&&x<960)tile(ix,x,y,size,folder_inline()&&k==folder_cursor);
-        x+=size+4;k++;
+    for(int k=0;k<n;k++){
+        int ix=folder_nth(f,k);float size=101+40*folder_child_scale[k];
+        if(ix>=0&&x+size>=0&&x<960)tile(ix,x,y,size,folder_inline()&&k==folder_cursor);
+        x+=size+4;
     }
+    if(f==TV_COLLECTION&&!n)text(72,y+33,.82f,LIGHT,language==1?"Nenhum aplicativo de streaming instalado":"No streaming applications installed");
     vita2d_disable_clipping();ui_alpha=a;
     if(folder_inline()&&n>0){int ix=folder_nth(f,folder_cursor);if(ix>=0)native_fit(72,510,816,.86f,WHITE,apps[ix].name);}
 }
