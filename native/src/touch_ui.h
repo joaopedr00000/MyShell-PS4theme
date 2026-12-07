@@ -13,6 +13,7 @@ static void touch_home_set(float f){
 static void touch_func(int i){function=clamp(i,FUNC_COUNT-1);if(zone!=FUNCTIONS)move_zone(FUNCTIONS);input(SCE_CTRL_CROSS);}
 static void touch_tap(float x,float y,int held){
     if(!held&&!folder_mode&&!option_open&&!ref_notice&&(zone==SETTINGS||zone==SETTINGS_SUB||zone==SOCIAL_PAGE||ref_page)&&y>=486&&y<530&&x>=32&&x<210){input(x<120?SCE_CTRL_CROSS:SCE_CTRL_CIRCLE);return;}
+    if(!held&&!folder_mode&&!ref_notice&&!ref_page&&zone==SOCIAL_PAGE&&(social_page==0||social_page==1||social_page==6||social_page==8)&&y>=476&&y<512&&x>=45&&x<204){input(x<122?SCE_CTRL_CROSS:SCE_CTRL_CIRCLE);return;}
     if(ref_touch(x,y))return;
     if(launch_pending>=0)return;
     if(folder_mode){if(!held)folder_touch(x,y);return;}

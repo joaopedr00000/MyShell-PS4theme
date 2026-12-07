@@ -4,6 +4,14 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Your Communities","Suas comunidades","Tus comunidades","Vos communautés","Le tue community","Deine Communities"},
+{"Parties","Grupos","Grupos","Partys","Party","Partys"},
+{"Players","Jogadores","Jugadores","Joueurs","Giocatori","Spieler"},
+{"Party service is not available on Vita.","O serviço de grupos não está disponível no Vita.","El servicio de grupos no está disponible en Vita.","Le service de Party n'est pas disponible sur Vita.","Il servizio party non è disponibile su Vita.","Der Party-Dienst ist auf der Vita nicht verfügbar."},
+{"Enter Online ID or Name","Digite a ID online ou o nome","Introduce el ID online o el nombre","Saisissez l'ID en ligne ou le nom","Inserisci ID online o nome","Online-ID oder Namen eingeben"},
+{"Search for a PlayStation Network player.","Pesquise um jogador da PlayStation Network.","Busca un jugador de PlayStation Network.","Recherchez un joueur du PlayStation Network.","Cerca un giocatore di PlayStation Network.","Suche nach einem PlayStation Network-Spieler."},
+{"You can limit the party size.","Você pode limitar o tamanho do grupo.","Puedes limitar el tamaño del grupo.","Vous pouvez limiter la taille de la Party.","Puoi limitare le dimensioni della party.","Du kannst die Party-Größe begrenzen."},
+{"Choose the number of players.","Escolha o número de jogadores.","Elige el número de jugadores.","Choisissez le nombre de joueurs.","Scegli il numero di giocatori.","Wähle die Spieleranzahl."},
 {"This is not available on Vita","Isso não está disponível no Vita","Esto no está disponible en Vita","Ceci n'est pas disponible sur Vita","Non disponibile su Vita","Dies ist auf der Vita nicht verfügbar"},
 {"Enter","Confirmar","Aceptar","Valider","Conferma","Bestätigen"},
 {"Back","Voltar","Atrás","Retour","Indietro","Zurück"},

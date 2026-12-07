@@ -1008,6 +1008,7 @@ static void rect_g(Glyph *g,float x,float y,float w,float h){
 }
 #include "reference_buttons.h"
 #include "settings_atlas.h"
+#include "social_atlas.h"
 static void glyph(int id,float x,float y,float size,unsigned color){
     if(id==I_CROSS||id==I_CIRCLE||id==I_TRIANGLE){ref_button(id==I_CROSS?RB_CROSS:id==I_CIRCLE?RB_CIRCLE:RB_TRIANGLE,x,y,size,size);return;}
     Glyph g={.x=x,.y=y+ui_y,.k=size/24.f,.color=opacity(color)};
@@ -1320,7 +1321,7 @@ static void social_shutdown(void){
     if(social_thread>=0){sceKernelWaitThreadEnd(social_thread,NULL,NULL);sceKernelDeleteThread(social_thread);social_thread=-1;}
 }
 static void ui_load(void){
-    ref_buttons_load();settings_atlas_load();
+    ref_buttons_load();settings_atlas_load();social_atlas_load();
     store_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/store_tile.png");
     news_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/news_tile.png");
     if(store_tile_tex)vita2d_texture_set_filters(store_tile_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
@@ -1333,7 +1334,7 @@ static void ui_load(void){
     }
     log_event("ui textures=%d/20",loaded);
 }
-static void ui_free(void){ref_buttons_free();if(settings_atlas)vita2d_free_texture(settings_atlas);if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
+static void ui_free(void){ref_buttons_free();if(settings_atlas)vita2d_free_texture(settings_atlas);if(social_atlas)vita2d_free_texture(social_atlas);if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
 static void ui_icon(int id,float x,float y,float size){
     if(ui_tex[id])fit_art(ui_tex[id],x,y,size,size,0);
     else {const char *fallback[]={"+","i","Friends","Msg","Trophy","Settings","Power","","Library","Communities","Events","Party","L","R","Gallery","Store","What’s New","WWW","Media","Playroom"};if(id!=7)centered(x+size/2,y+size*.75f,.62f,WHITE,fallback[id]);}
@@ -1569,11 +1570,12 @@ static void home_draw(void){
 #include "boot_manager.h"
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System"};
 /* Keep settings_group indices unchanged; presentation order is independent. */
-#define SETTINGS_MENU_N 23
-static const int settings_map[SETTINGS_MENU_N]={100,0,101,6,116,7,102,103,104,105,106,117,119,107,108,109,110,111,112,4,113,120,114};
+/* Only settings with a working local action or real read-only data remain. */
+#define SETTINGS_MENU_N 8
+static const int settings_map[SETTINGS_MENU_N]={0,1,7,8,3,2,4,5};
 static int settings_social_return;
-static const char *settings_menu_names[SETTINGS_MENU_N]={"User\x27s Guide","Data Handling/Health & Safety","Accessibility","PlayStation Network/Account Management","Network","Notifications","Users","Parental Controls","Application Saved Data Management","System Storage Management","System Software Update","Sound and Screen","Themes","Sharing and Broadcasts","PlayStation App Connection Settings","Remote Play Connection Settings","Video Playback Settings","Devices","Date and Time","Language","Power Save Settings","System","Initialization"};
-static void settings_menu_icon(int i,float x,float y){settings_sprite(i,x,y,26);}
+static const char *settings_menu_names[SETTINGS_MENU_N]={"Health and safety","Network","Notifications","Users","Sound and Screen","Themes","Language","System"};
+static void settings_menu_icon(int i,float x,float y){static const int sprites[]={1,4,5,6,11,12,19,21};settings_sprite(sprites[i],x,y,26);}
 static float settings_list_scroll;
 /* Settings reference: 1352x782 -> 960x544, footer separator y=486.
  * Keep it independent from the transient home footer and within the safe area. */
@@ -1612,7 +1614,7 @@ static void settings_draw(void){
         vita2d_set_clip_rectangle(137,77,830,466);vita2d_enable_clipping();
         for(int i=0;i<SETTINGS_MENU_N;i++){float y=base+i*43.f-settings_list_scroll;if(y+43<77||y>466)continue;settings_menu_icon(i,x+9,y+7);text(x+47,y+28,.90f,WHITE,settings_menu_names[i]);box(x+43,y+42,w-43,1,C(150,199,255,70));}
         box(x,sy,w,42,C(42,112,207,18));outline(x,sy,w,42);vita2d_disable_clipping();
-        box(829,80,1,385,C(149,195,248,90));box(829,80+settings_list_scroll/((SETTINGS_MENU_N-8)*43.f)*(385-385*8.f/SETTINGS_MENU_N),2,385*8.f/SETTINGS_MENU_N,LIGHT);
+
 
     }else{
         int g=settings_group,n=settings_rows(g);x+=28.f*(1-smooth01(settings_age));
@@ -1951,7 +1953,7 @@ static void input(unsigned p){
     if(zone==SETTINGS){
         if(p&SCE_CTRL_UP)setting=clamp(setting-1,SETTINGS_MENU_N-1);
         if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,SETTINGS_MENU_N-1);
-        if(p&SCE_CTRL_CROSS){int g=settings_map[setting];if(g>=100){ref_open(g);return;}if(g==6||g==7){settings_social_return=1;social_page=g==6?3:0;social_item=0;ref_social_reset();if(g==7)native_read_notices();move_zone(SOCIAL_PAGE);}else{settings_group=g;move_zone(SETTINGS_SUB);}}return;
+        if(p&SCE_CTRL_CROSS){int g=settings_map[setting];if(g==8){move_zone(LOGIN);return;}if(g==6||g==7){settings_social_return=1;social_page=g==6?3:0;social_item=0;ref_social_reset();if(g==7)native_read_notices();move_zone(SOCIAL_PAGE);}else{settings_group=g;move_zone(SETTINGS_SUB);}}return;
     }
     if(zone==SETTINGS_SUB){
         int g=settings_group;
