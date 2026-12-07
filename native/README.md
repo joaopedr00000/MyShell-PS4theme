@@ -138,3 +138,5 @@ Settings > System > Install/Uninstall auto-start plugin. User-mode SceShell modu
 
 ## AutoBoot v2
 Direct home on cold boot and return; explicit launch handoff and full process list, including suspended apps. Media Player hides both test entries, normal playback unchanged. Update plugin by uninstalling the old version and reinstalling after restart. Hardware verification pending.
+
+Video thumbnails: gallery worker extracts a real H.264 frame from local MP4/M4V, downsamples to 192px and uses existing thumbnail cache/render-thread upload. No audio or full playback texture for preview; serializes playback with pending thumbnail jobs. Unsupported formats retain video icon. Hardware verification pending.
