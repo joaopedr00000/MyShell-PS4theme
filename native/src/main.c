@@ -1236,7 +1236,9 @@ static void social_shutdown(void){
     atomic_store(&social_stop,1);
     if(social_thread>=0){sceKernelWaitThreadEnd(social_thread,NULL,NULL);sceKernelDeleteThread(social_thread);social_thread=-1;}
 }
+#include "library_sort_ref.h"
 static void ui_load(void){
+    library_sort_load();
     store_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/store_tile.png");
     news_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/news_tile.png");
     if(store_tile_tex)vita2d_texture_set_filters(store_tile_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
@@ -1249,7 +1251,7 @@ static void ui_load(void){
     }
     log_event("ui textures=%d/20",loaded);
 }
-static void ui_free(void){if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
+static void ui_free(void){if(library_sort_tex)vita2d_free_texture(library_sort_tex);if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
 static void ui_icon(int id,float x,float y,float size){
     if(ui_tex[id])fit_art(ui_tex[id],x,y,size,size,0);
     else {const char *fallback[]={"+","i","Friends","Msg","Trophy","Settings","Power","","Library","Communities","Events","Party","L","R","Gallery","Store","What’s New","WWW","Media","Playroom"};if(id!=7)centered(x+size/2,y+size*.75f,.62f,WHITE,fallback[id]);}
@@ -1596,31 +1598,16 @@ static void list_draw(void){
         box(79,157,24+129*(1-collapse),1,C(143,190,245,100));
         for(int i=0;i<3;i++){float y=162+i*42;float sz=i==cat?31:23;library_symbol(i,91-sz/2,y+21-sz/2,sz,i==cat?WHITE:LIGHT);}
         const char *sortlabel=tr(sort_names[lib_sort]);
-        /* 09:04.3: passive dropdown border is one pixel, not focus outline. */
-        box(520,74,369,32,C(0,13,75,160));
-        unsigned edge=C(156,200,250,180);
-        box(520,74,369,1,edge);box(520,105,369,1,edge);box(520,75,1,30,edge);box(888,75,1,30,edge);
-        if(!cat_focus){
-            /* The reference really has a small shortcut tab, not a clipped
-               glyph. Draw at native pixel size: the general 24-unit glyph
-               at size 8 had a subpixel stroke (0.48 px). */
-            box(521,75,17,10,C(0,13,56,255));
-            box(521,85,18,1,edge);box(538,75,1,10,edge);
-            unsigned tri=C(48,222,192,255);
-            box(529,76,2,1,tri);
-            box(528,77,2,1,tri);box(530,77,2,1,tri);
-            box(528,78,1,1,tri);box(531,78,1,1,tri);
-            box(527,79,1,1,tri);box(532,79,1,1,tri);
-            box(526,80,2,1,tri);box(532,80,2,1,tri);
-            box(525,81,2,1,tri);box(533,81,2,1,tri);
-            box(525,82,10,1,tri);
+        /* Native reference chrome; dynamic localized label and sort action. */
+        if(library_sort_tex){
+            fit_art(library_sort_tex,520,73,370,33,0);
+            if(cat_focus){box(521,75,18,11,C(5,22,105,255));}
+        }else{
+            box(520,74,369,32,C(0,13,75,160));unsigned edge=C(156,200,250,180);
+            box(520,74,369,1,edge);box(520,105,369,1,edge);box(520,75,1,30,edge);box(888,75,1,30,edge);
+            glyph(I_DOWN,868,83,12,LIGHT);
         }
-        text(549,95,.77f,WHITE,sortlabel);
-        /* Reference chevron: 12x6, full single-pixel stroke. */
-        for(int i=0;i<6;i++){
-            box(868+i,87+i,1,1,LIGHT);
-            box(879-i,87+i,1,1,LIGHT);
-        }
+        text(549,95,.70f,WHITE,sortlabel);
         float y0=125.f,scrolled=lib_scroll/LIB_STEP*rstep;
         /* Keep the focused card fully inside the clip even while the rail
            animates and the logical selection changes faster than scroll. */
