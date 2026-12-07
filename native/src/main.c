@@ -1029,6 +1029,7 @@ static void rect_g(Glyph *g,float x,float y,float w,float h){
 #include "reference_buttons.h"
 #include "settings_atlas.h"
 #include "social_atlas.h"
+#include "pss_spinner.h"
 static void glyph(int id,float x,float y,float size,unsigned color){
     if(id==I_CROSS||id==I_CIRCLE||id==I_TRIANGLE){ref_button(id==I_CROSS?RB_CROSS:id==I_CIRCLE?RB_CIRCLE:RB_TRIANGLE,x,y,size,size);return;}
     Glyph g={.x=x,.y=y+ui_y,.k=size/24.f,.color=opacity(color)};
@@ -1341,7 +1342,7 @@ static void social_shutdown(void){
     if(social_thread>=0){sceKernelWaitThreadEnd(social_thread,NULL,NULL);sceKernelDeleteThread(social_thread);social_thread=-1;}
 }
 static void ui_load(void){
-    ref_buttons_load();settings_atlas_load();social_atlas_load();
+    ref_buttons_load();settings_atlas_load();social_atlas_load();pss_spinner_load();
     store_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/store_tile.png");
     news_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/news_tile.png");
     if(store_tile_tex)vita2d_texture_set_filters(store_tile_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
@@ -1354,7 +1355,7 @@ static void ui_load(void){
     }
     log_event("ui textures=%d/20",loaded);
 }
-static void ui_free(void){ref_buttons_free();if(settings_atlas)vita2d_free_texture(settings_atlas);if(social_atlas)vita2d_free_texture(social_atlas);if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
+static void ui_free(void){pss_spinner_free();ref_buttons_free();if(settings_atlas)vita2d_free_texture(settings_atlas);if(social_atlas)vita2d_free_texture(social_atlas);if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
 static void ui_icon(int id,float x,float y,float size){
     if(ui_tex[id])fit_art(ui_tex[id],x,y,size,size,0);
     else {const char *fallback[]={"+","i","Friends","Msg","Trophy","Settings","Power","","Library","Communities","Events","Party","L","R","Gallery","Store","What’s New","WWW","Media","Playroom"};if(id!=7)centered(x+size/2,y+size*.75f,.62f,WHITE,fallback[id]);}

@@ -76,12 +76,7 @@ static void store_header(void){
     if(store_focus==3&&!store_loading())outline(374,21,70,31);
 }
 static void store_wait(float age){
-    /* 2x2 PlayStation symbols pulse in place; native texture if present. */
-    for(int i=0;i<4;i++){float pulse=.5f+.5f*sinf(age*7.f-i*1.55f),sz=7+7*pulse;
-        int shape=(i+(int)(age*2))%4;float x=418+(i%2)*17-sz/2,y=262+(i/2)*17-sz/2;
-        if(loading_tex[shape])fit_art(loading_tex[shape],x,y,sz,sz,0);
-        else ref_button(shape==0?RB_SQUARE:shape==1?RB_TRIANGLE:shape==2?RB_CROSS:RB_CIRCLE,x,y,sz,sz);
-    }
+    pss_spinner_draw(age);
     text(460,277,.82f,WHITE,"Please wait...");
     box(0,476,960,1,C(157,203,255,66));ref_button(RB_CIRCLE,53,480,17,17);text(75,496,.75f,WHITE,"Back");user_footer(474);
 }
