@@ -23,32 +23,73 @@ static void native_read_notices(void){
     if(q)sqlite3_finalize(q);if(db)sqlite3_close(db);if(!notice_ok)notice_count=0;
     log_event("native notifications ok=%d rows=%d rc=%d",notice_ok,notice_count,rc);
 }
+static void trophy_schema(sqlite3 *db,const char *table){
+    char sql[96];snprintf(sql,sizeof sql,"PRAGMA table_info(%s)",table);
+    sqlite3_stmt *q=NULL;int rc=sqlite3_prepare_v2(db,sql,-1,&q,NULL);
+    if(rc==SQLITE_OK){while(sqlite3_step(q)==SQLITE_ROW)log_event("trophy schema %s column=%s",table,sql_text(q,1));}
+    else log_event("trophy schema %s rc=%d",table,rc);
+    if(q)sqlite3_finalize(q);
+}
+static sqlite3 *trophy_open(void){
+    const char *paths[]={"ur0:/user/00/trophy/db/trophy_local.db","ur0:user/00/trophy/db/trophy_local.db","ux0:/user/00/trophy/db/trophy_local.db"};
+    for(unsigned i=0;i<sizeof paths/sizeof paths[0];i++){
+        SceIoStat st;memset(&st,0,sizeof st);int sr=sceIoGetstat(paths[i],&st);
+        sqlite3 *db=NULL;int rc=sqlite3_open_v2(paths[i],&db,SQLITE_OPEN_READONLY,NULL);
+        log_event("trophy db path=%s stat=%08X size=%llu open=%d",paths[i],(unsigned)sr,(unsigned long long)(sr>=0?st.st_size:0),rc);
+        if(rc==SQLITE_OK&&db)return db;
+        if(db){log_event("trophy db error=%s",sqlite3_errmsg(db));sqlite3_close(db);}
+    }return NULL;
+}
 static void native_read_trophies(void){
-    trophy_count=earned_count=trophy_ok=earned_ok=0;if(!system_sqlite_ready())return;
-    sqlite3 *db=NULL;sqlite3_stmt *q=NULL;
-    int rc=sqlite3_open_v2("ur0:user/00/trophy/db/trophy_local.db",&db,SQLITE_OPEN_READONLY,NULL);
-    if(rc!=SQLITE_OK){if(db)sqlite3_close(db);db=NULL;rc=sqlite3_open_v2("ux0:user/00/trophy/db/trophy_local.db",&db,SQLITE_OPEN_READONLY,NULL);}
-    if(rc!=SQLITE_OK){if(db)sqlite3_close(db);log_event("native trophy open rc=%d",rc);return;}
-    rc=sqlite3_prepare_v2(db,"SELECT title,progress,unlocked_trophy_num,trophy_num,unlocked_platinum_num,unlocked_gold_num,unlocked_silver_num,unlocked_bronze_num FROM tbl_trophy_title WHERE status=0 ORDER BY title LIMIT 100",-1,&q,NULL);
-    if(rc==SQLITE_OK){
+    trophy_count=earned_count=trophy_ok=earned_ok=0;
+    if(!system_sqlite_ready()){log_event("trophy sqlite init failed");return;}
+    sqlite3 *db=trophy_open();if(!db)return;
+    sqlite3_stmt *q=NULL;
+    const char *queries[]={
+        "SELECT title,progress,unlocked_trophy_num,trophy_num,unlocked_platinum_num,unlocked_gold_num,unlocked_silver_num,unlocked_bronze_num FROM tbl_trophy_title WHERE status=0 ORDER BY title LIMIT 100",
+        "SELECT t.title,0,0,0,0,0,0,0 FROM tbl_trophy_title t WHERE t.status=0 ORDER BY t.title LIMIT 100",
+        "SELECT t.title,0,0,0,0,0,0,0 FROM tbl_trophy_title t ORDER BY t.title LIMIT 100"
+    };
+    int rc=-1,mode=-1;
+    for(int i=0;i<3;i++){
+        rc=sqlite3_prepare_v2(db,queries[i],-1,&q,NULL);
+        log_event("trophy titles prepare mode=%d rc=%d",i,rc);
+        if(rc==SQLITE_OK){mode=i;break;}
+        log_event("trophy titles prepare error=%s",sqlite3_errmsg(db));if(q)sqlite3_finalize(q);q=NULL;
+    }
+    if(mode>=0){
         while(trophy_count<SYSTEM_LIMIT&&(rc=sqlite3_step(q))==SQLITE_ROW){
+            if(!*sql_text(q,0))continue;
             NativeRow *r=&trophies[trophy_count++];memset(r,0,sizeof *r);
-            snprintf(r->title,sizeof r->title,"%s",sql_text(q,0));r->progress=sql_number(q,1);r->earned=sql_number(q,2);r->total=sql_number(q,3);
-            r->p=sql_number(q,4);r->g=sql_number(q,5);r->s=sql_number(q,6);r->b=sql_number(q,7);
+            snprintf(r->title,sizeof r->title,"%s",sql_text(q,0));
+            if(mode==0){
+                r->progress=sql_number(q,1);r->earned=sql_number(q,2);r->total=sql_number(q,3);
+                r->p=sql_number(q,4);r->g=sql_number(q,5);r->s=sql_number(q,6);r->b=sql_number(q,7);
+            }else r->progress=r->earned=r->total=r->p=r->g=r->s=r->b=-1;
         }
         trophy_ok=rc==101||trophy_count==SYSTEM_LIMIT;
+        log_event("trophy titles step mode=%d rc=%d rows=%d",mode,rc,trophy_count);
     }
     if(q)sqlite3_finalize(q);q=NULL;if(!trophy_ok)trophy_count=0;
-    rc=sqlite3_prepare_v2(db,"SELECT f.title,t.title,f.time_unlocked FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND t.status=0 AND f.time_unlocked IS NOT NULL AND f.time_unlocked>0 AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8",-1,&q,NULL);
-    if(rc==SQLITE_OK){
+    if(mode!=0||!trophy_ok){trophy_schema(db,"tbl_trophy_title");trophy_schema(db,"tbl_trophy_flag");}
+    const char *recent[]={
+        "SELECT f.title,t.title,f.time_unlocked FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND t.status=0 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8",
+        "SELECT f.title,t.title,f.time_unlocked FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8"
+    };
+    int recent_mode=-1;
+    for(int i=0;i<2;i++){
+        rc=sqlite3_prepare_v2(db,recent[i],-1,&q,NULL);log_event("trophy recent prepare mode=%d rc=%d",i,rc);
+        if(rc==SQLITE_OK){recent_mode=i;break;}log_event("trophy recent prepare error=%s",sqlite3_errmsg(db));if(q)sqlite3_finalize(q);q=NULL;
+    }
+    if(recent_mode>=0){
         while(earned_count<8&&(rc=sqlite3_step(q))==SQLITE_ROW){
             NativeRow *r=&earned_recent[earned_count++];memset(r,0,sizeof *r);
             snprintf(r->title,sizeof r->title,"%s",sql_text(q,0));snprintf(r->desc,sizeof r->desc,"%s",sql_text(q,1));snprintf(r->date,sizeof r->date,"%s",sql_text(q,2));
         }
         earned_ok=rc==101||earned_count==8;
-    }
+    }else trophy_schema(db,"tbl_trophy_flag");
     if(q)sqlite3_finalize(q);sqlite3_close(db);if(!earned_ok)earned_count=0;
-    log_event("native trophies ok=%d titles=%d recent_ok=%d recent=%d rc=%d",trophy_ok,trophy_count,earned_ok,earned_count,rc);
+    log_event("native trophies ok=%d titles=%d recent_ok=%d recent=%d rc=%d",trophy_ok,trophy_count,earned_ok,earned_count,rc);flush_log();
 }
 static void native_refresh(void){native_read_notices();native_read_trophies();}
 static void native_fit(float x,float y,float width,float scale,unsigned c,const char *value){
@@ -84,7 +125,7 @@ static void native_social_draw(void){
         NativeRow *r=social_page==0?&notices[i]:&trophies[i];
         native_fit(x+53,y+21,social_page==0?w-70:430,.81f,WHITE,r->title);
         if(social_page==0){native_fit(x+53,y+43,w-220,.65f,LIGHT,r->desc);native_fit(x+w-155,y+43,148,.60f,LIGHT,r->date);}
-        else {char b[96];snprintf(b,sizeof b,"%d/%d    P %d  G %d  S %d  B %d",r->earned,r->total,r->p,r->g,r->s,r->b);text(x+53,y+44,.67f,LIGHT,b);
+        else if(r->total>=0&&r->earned>=0&&r->progress>=0){char b[96];snprintf(b,sizeof b,"%d/%d    P %d  G %d  S %d  B %d",r->earned,r->total,r->p,r->g,r->s,r->b);text(x+53,y+44,.67f,LIGHT,b);
             int progress=r->progress<0?0:r->progress>100?100:r->progress;box(x+550,y+26,200,4,C(130,181,235,100));box(x+550,y+26,2*progress,4,WHITE);snprintf(b,sizeof b,"%d%%",progress);text(x+760,y+33,.66f,WHITE,b);}
     }
 }
