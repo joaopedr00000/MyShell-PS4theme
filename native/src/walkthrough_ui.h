@@ -109,7 +109,7 @@ static void ref_draw(void){
         if(!panel)settings_ref_footer();else{ref_button(RB_CIRCLE,45,490,17,17);text(67,503,.76f,WHITE,"Back");}
         ui_alpha=a;
     }
-    if(ref_notice){box(0,0,960,544,C(0,10,40,165));gradient(150,192,660,160,C(13,61,133,255),C(3,23,70,255));centered(480,252,.97f,WHITE,"Isso não está disponível no Vita");outline(405,285,150,40);centered(480,312,.86f,WHITE,"OK");}
+    if(ref_notice){box(0,0,960,544,C(0,10,40,165));gradient(150,192,660,160,C(13,61,133,255),C(3,23,70,255));centered(480,252,.97f,WHITE,"This is not available on Vita");outline(405,285,150,40);centered(480,312,.86f,WHITE,"OK");}
 }
 static int ref_touch(float x,float y){
     if(ref_notice){if(x>=405&&x<=555&&y>=285&&y<=325)ref_notice=0;return 1;}

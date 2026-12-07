@@ -1860,7 +1860,7 @@ static void launch(void){
         else if(k==SYS_STORE||k==SYS_BROWSER){offline_enter(k);move_zone(SYSTEM_PAGE);}
         else if(k==SYS_NEWS){return;}
         else if(k==SYS_TV){if(tv_count)folder_open(TV_COLLECTION);else ref_unavailable();return;}
-        else if(k==SYS_NOW){ref_open(209);return;}
+        else if(k==SYS_NOW){ref_unavailable();return;}
         else if(k==SYS_CREATE_FOLDER){folder_begin(-1);return;}
         else if(k==SYS_MEDIA||k==SYS_PLAYROOM){offline_enter(k);move_zone(SYSTEM_PAGE);}
         else move_zone(LIBRARY);return;}

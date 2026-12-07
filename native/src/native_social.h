@@ -123,8 +123,8 @@ static void native_social_draw(void){
         const char *labels[]={"Search","My Communities","Discover Communities","Friends' Communities","Trending","Create a Community"};
         const int icons[]={1,9,9,2,10,9};
         for(int i=0;i<6;i++){float y=i==5?418:104+i*44;if(i==social_item)setting_selection(62,y,265);setting_line(62,y,265,labels[i],NULL,icons[i]);}
-        centered(626,220,.87f,WHITE,language==1?"Isso ainda não está implementado":"This is not implemented yet");
-        if(community_notice){box(0,70,960,410,C(0,10,40,150));gradient(170,195,620,155,C(13,61,133,255),C(3,23,70,255));centered(480,245,.91f,WHITE,language==1?"Isso ainda não está implementado":"This is not implemented yet");outline(405,285,150,40);centered(480,311,.86f,WHITE,"OK");}
+        centered(626,220,.87f,WHITE,"This is not available on Vita");
+        if(community_notice){box(0,70,960,410,C(0,10,40,150));gradient(170,195,620,155,C(13,61,133,255),C(3,23,70,255));centered(480,245,.91f,WHITE,"This is not available on Vita");outline(405,285,150,40);centered(480,311,.86f,WHITE,"OK");}
         return;
     }
     int ok=social_page==0?notice_ok:social_page==1?friend_status==0:trophy_ok;

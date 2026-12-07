@@ -115,7 +115,7 @@ static void folder_home_draw(void){
         if(ix>=0&&x+size>=0&&x<960)tile(ix,x,y,size,folder_inline()&&k==folder_cursor);
         x+=size+4;
     }
-    if(f==TV_COLLECTION&&!n)text(72,y+33,.82f,LIGHT,language==1?"Nenhum aplicativo de streaming instalado":"No streaming applications installed");
+    if(f==TV_COLLECTION&&!n)text(72,y+33,.82f,LIGHT,"No streaming applications installed");
     vita2d_disable_clipping();ui_alpha=a;
     if(folder_inline()&&n>0){int ix=folder_nth(f,folder_cursor);if(ix>=0)native_fit(72,510,816,.86f,WHITE,apps[ix].name);}
 }
