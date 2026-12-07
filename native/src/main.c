@@ -831,7 +831,7 @@ static void accept_art(const unsigned char *keep,int wanted){
 static void update_layout(void){
     page_age=fminf(1.f,page_age+dt);focus_age=fminf(1.f,focus_age+dt);
     footer_age=fminf(99.f,footer_age+dt);
-    float ft=zone==HOME&&!option_open&&footer_age<2.5f?1.f:0.f;
+    float ft=zone==HOME&&!folder_inline()&&!option_open&&footer_age<2.5f?1.f:0.f;
     footer_mix=fmaxf(0.f,fminf(1.f,footer_mix+(ft?1.f:-1.f)*dt/.30f));
     settings_age=fminf(1.f,settings_age+dt/.28f);
     settings_focus+=(setting-settings_focus)*(1-expf(-18.f*dt));
@@ -860,7 +860,7 @@ static void update_layout(void){
     function_mix+=((zone==FUNCTIONS?1.f:0.f)-function_mix)*k;
     if(fabsf(function_mix-(zone==FUNCTIONS?1.f:0.f))<.002f)function_mix=zone==FUNCTIONS?1.f:0.f;
     float target_y=zone==FUNCTIONS?459:zone==DETAILS&&selected==count+SYS_NEWS?-95:zone==DETAILS?77:104;
-    if(zone==HOME&&folder_index(selected)>=0)target_y-=65*smooth01(folder_expand);
+    if(zone==HOME&&folder_index(selected)>=0)target_y-=32*smooth01(folder_expand);
     float fy=zone==FUNCTIONS?368:55;
     content_y+=(target_y-content_y)*k;function_y+=(fy-function_y)*k;
     for(int i=0;i<11;i++)function_scale[i]+=((i==function?1.f:0.f)-function_scale[i])*k;
@@ -1789,7 +1789,7 @@ static void launch_now(void){
     if(launch_pending<0)return;selected=launch_pending;launch_pending=-1;
     if(selected>=count)return;
     char uri[80];const char *tid=apps[selected].id;const char *native=ob_native_uri(tid);
-    if(!strncmp(tid,"NPXS",4)&&!native){snprintf(status,sizeof status,"System app must be opened from LiveArea");log_event("native URI unavailable id=%s",tid);return;}
+    if(!strncmp(tid,"NPXS",4)&&!native){snprintf(status,sizeof status,"System app must be opened from LiveArea");log_event("native URI unavailable id=%s",tid);if(folder_inline())home_sync();return;}
     if(native)snprintf(uri,sizeof uri,"%s",native);else snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",tid);
     ob_save_profile();ob_prepare_launch(tid);
     log_event("launch request id=%s uri=%s",apps[selected].id,uri);flush_log();
