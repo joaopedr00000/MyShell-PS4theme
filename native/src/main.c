@@ -2137,8 +2137,15 @@ int main(void){
         }
         else if(oz==POWER_MENU&&zone==LOGIN){cue(10);login_sfx_due=0;}
         else if((!oo&&option_open)||(!old_sort&&sort_open)){cue(8);}
+        else if((oo&&!option_open)||(old_sort&&!sort_open)){
+            /* Reference: a selected Options action and a dismissed panel
+               have distinct sounds; the ordinary Back cue is not either. */
+            if(action&SCE_CTRL_CROSS)cue(6);
+            else if(action&(SCE_CTRL_CIRCLE|SCE_CTRL_START))cue(7);
+            else cue(3);
+        }
         else if((action&SCE_CTRL_CIRCLE)&& (changed||old_notice!=ref_notice)){cue(3);}
-        else if((oo&&!option_open&&(action&SCE_CTRL_START))||(old_notice&&!ref_notice)){cue(3);}
+        else if(old_notice&&!ref_notice){cue(3);}
         else if(action&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE)){
             if(changed||oz==SETTINGS_SUB||oz==GALLERY||oz==PHOTO_VIEW||oz==VIDEO_VIEW||oz==SYSTEM_PAGE||old_folder){
                 cue(2);
