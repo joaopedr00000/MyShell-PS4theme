@@ -137,6 +137,10 @@ static void offline_shutdown(void);
 static int zone=WELCOME, setting=0, lib_top,power_pos,library_parent=HOME;
 static int settings_group,settings_item,social_page,social_item;
 static float settings_focus,sub_focus,settings_age=1.f,footer_age=99.f,footer_mix;
+/* Stable-title footer, independent from transient L/R hints. */
+static float app_footer_age,app_footer_mix;
+static int app_footer_selected=-1,app_footer_kind,app_footer_zone=-1;
+static int app_footer_target(void);
 static vita2d_texture *loading_tex[4];
 static vita2d_texture *welcome_logo,*avatar_tex,*boot_logo;
 static vita2d_texture *ui_tex[20],*store_tile_tex,*news_tile_tex;
@@ -845,9 +849,25 @@ static void accept_art(const unsigned char *keep,int wanted){
     log_event("art async id=%s bg=%d ms=%lu valid=%d size=%ux%u path=%s",job.id,job.bg,(unsigned long)(job.us/1000),valid,job.w,job.h,job.path);
     free(job.pixels);job.pixels=NULL;atomic_store(&loader_state,0);
 }
+static int app_footer_target(void){
+    if((zone!=HOME&&zone!=DETAILS)||folder_mode||option_open||ref_page||ref_notice||launch_pending>=0||selected<0)return 0;
+    if(selected<count)return 1;
+    if(zone==HOME&&folder_index(selected)>=0)return 2;
+    return 0;
+}
 static void update_layout(void){
     page_age=fminf(1.f,page_age+dt);focus_age=fminf(1.f,focus_age+dt);
     footer_age=fminf(99.f,footer_age+dt);
+    int af=app_footer_target();
+    if(!af||selected!=app_footer_selected||zone!=app_footer_zone||touch_home_manual){
+        app_footer_age=0;app_footer_selected=selected;app_footer_zone=zone;
+    }else app_footer_age=fminf(10.f,app_footer_age+dt);
+    /* Walkthrough: focus 696.1s; first footer 699.1s; settled 699.3s.
+       On focus change 700.5s -> 700.6s, rapidly fade out. */
+    int af_show=af&&app_footer_age>=(af==1?2.9f:.18f);
+    if(af_show)app_footer_kind=af;
+    app_footer_mix=fmaxf(0,fminf(1,app_footer_mix+(af_show?dt/.24f:-dt/.13f)));
+    if(zone!=HOME&&zone!=DETAILS){app_footer_mix=0;app_footer_age=0;}
     float ft=zone==HOME&&!folder_inline()&&!option_open&&footer_age<2.5f?1.f:0.f;
     footer_mix=fmaxf(0.f,fminf(1.f,footer_mix+(ft?1.f:-1.f)*dt/.30f));
     settings_age=fminf(1.f,settings_age+dt/.28f);
@@ -1360,11 +1380,30 @@ static void shoulder_hint(float x,float y,const char *key,const char *label){
     text(x+39,y+21,.72f,WHITE,label);
 }
 static void draw_home_footer(void){
-    /* The temporary Home shoulder hints must never bleed into another page. */
-    if(zone!=HOME)return;
-    if(zone==HOME&&folder_index(selected)>=0&&!folder_inline()&&!option_open){
-        box(0,480,960,1,C(150,200,255,110));ref_button(RB_START,54,488,35,13);centered(71.5f,498,.46f,WHITE,"START");text(94,500,.76f,WHITE,"Options Menu");user_footer(480);return;
+    /* Draw after the home cards/details so the footer sits over the content.
+       Keep the settings/social footers completely independent. */
+    if(zone!=HOME&&zone!=DETAILS)return;
+    if(ref_page||ref_notice||folder_mode||option_open||launch_pending>=0)return;
+    if(app_footer_mix>.001f){
+        float a=ui_alpha,m=smooth01(app_footer_mix);
+        float y=544-68*m;ui_alpha=a*m;
+        box(0,y,960,1,C(150,200,255,110));
+        if(app_footer_kind==1){
+            ref_button(RB_CROSS,54,y+5,18,18);text(76,y+20,.80f,WHITE,"Enter");
+        }
+        float bx=app_footer_kind==1?132:54;
+        ref_button(RB_START,bx,y+7,35,13);
+        centered(bx+17.5f,y+17,.46f,WHITE,"START");
+        text(bx+38,y+20,.80f,WHITE,"Options Menu");
+        /* Real profile, with no unverified subscription badge. */
+        if(profile==1&&avatar_tex)fit_art(avatar_tex,710,y+3,24,24,1);
+        else glyph(I_USER,710,y+3,24,LIGHT);
+        const char *name=profile==2?tr("Guest"):profile==0?tr("New User"):player_name;
+        float sc=.80f;while(sc>.52f&&vita2d_pgf_text_width(font,sc,name)>183)sc-=.04f;
+        text(739,y+20,sc,WHITE,name);
+        ui_alpha=a;return;
     }
+    if(zone!=HOME)return;
     if(footer_mix<=.001f)return;
     float a=ui_alpha,m=smooth01(footer_mix);ui_alpha*=m;
     float y=544-64*m;
