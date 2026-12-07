@@ -18,11 +18,17 @@ static int folder_save(void){
     if(sceIoRename(DATA "/folders.tmp",DATA "/folders.bin")<0){sceIoRename(DATA "/folders.bak",DATA "/folders.bin");return 0;}return 1;
 }
 static void folder_tile(int f,float x,float y,float size){
-    box(x,y,size,size,C(17,73,155,255));int shown=0;
-    for(int i=0;i<count&&shown<4;i++)if(folder_of(i)==f){float w=size*.43f,xx=x+size*.05f+(shown%2)*size*.47f,yy=y+size*.05f+(shown/2)*size*.47f;vita2d_texture *tex=icon_for(i);if(tex)fit_art(tex,xx,yy,w,w,1);else glyph(I_APP,xx+w*.2f,yy+w*.2f,w*.6f,LIGHT);shown++;}
+    box(x,y,size,size,C(9,42,112,255));int shown=0;
+    /* PS4 reference: three content thumbnails and a folder symbol in bottom right. */
+    for(int i=0;i<count&&shown<3;i++)if(folder_of(i)==f){float w=size*.47f,xx=x+size*.025f+(shown%2)*size*.49f,yy=y+size*.025f+(shown/2)*size*.49f;vita2d_texture *tex=icon_for(i);if(tex)fit_art(tex,xx,yy,w,w,1);else glyph(I_APP,xx+w*.2f,yy+w*.2f,w*.6f,LIGHT);shown++;}
+    float xx=x+size*.61f,yy=y+size*.71f,w=size*.28f;box(xx,yy,w,w*.54f,WHITE);box(xx,yy-w*.12f,w*.42f,w*.16f,WHITE);
 }
 static void folder_art_add(int ix,unsigned char *keep,int *queue,int *n){if(ix>=0&&ix<count&&!keep[ix]&&*n<24){keep[ix]=1;queue[(*n)++]=ix;}}
 static void folder_art_wanted(unsigned char *keep,int *queue,int *n){
+    if(folder_inline()||(zone==HOME&&folder_index(selected)>=0&&!folder_mode)){
+        int f=folder_index(selected),total=folder_members(f);int start=folder_inline()&&folder_cursor>2?folder_cursor-2:0;
+        for(int k=start;k<total&&k<start+10;k++)folder_art_add(folder_nth(f,k),keep,queue,n);
+    }
     if(folder_mode==2||folder_mode==3){int shown=0,skip=folder_cursor>=8?((folder_cursor/4)-1)*4:0;for(int i=0;i<count&&shown<12;i++)if(folder_mode==2||folder_of(i)==folder_current){if(skip>0){skip--;continue;}folder_art_add(i,keep,queue,n);shown++;}return;}
     if(zone==LIBRARY&&cat==FOLDERS){int start=lib_top;for(int j=start;j<lib_count&&j<start+9;j++){int f=folder_index(lib_items[j]),k=0;for(int i=0;i<count&&k<4;i++)if(folder_of(i)==f){folder_art_add(i,keep,queue,n);k++;}}}
     else if(home_zone(zone)){for(int j=0;j<home_count;j++)if(folder_index(home_items[j])>=0&&72+tile_x[j]-scroll<960&&72+tile_x[j]-scroll+tile_size[j]>0){int f=folder_index(home_items[j]),k=0;for(int i=0;i<count&&k<4;i++)if(folder_of(i)==f){folder_art_add(i,keep,queue,n);k++;}}}
@@ -49,7 +55,7 @@ static void folder_edit(int f,int seed){
     if(seed>=0&&seed<count)folder_draft[seed]=1;
 }
 static void folder_begin(int seed){folder_origin=zone;folder_seed=seed;folder_mode=1;folder_cursor=0;option_open=0;}
-static void folder_open(int f){folder_current=f;folder_origin=zone;folder_cursor=0;folder_mode=3;option_open=0;}
+static void folder_open(int f){folder_current=f;folder_origin=zone;folder_cursor=0;folder_mode=3;option_open=0;folder_slide=0;memset(folder_child_scale,0,sizeof folder_child_scale);focus_age=0;}
 static void folder_options(int f){folder_current=f;folder_origin=zone;folder_cursor=0;folder_mode=4;option_open=0;}
 static void folder_commit(void){
     int f=folder_current,n=0;for(int i=0;i<count;i++)n+=!!folder_draft[i];if(!n||(!folder_name[0]))return;
@@ -61,8 +67,35 @@ static void folder_commit(void){
     if(!folder_save()){log_event("folder save failed");folder_n=0;folder_load();}folder_mode=0;home_rebuild();if(folder_origin==LIBRARY)rebuild_library();log_event("folder saved count=%d",n);
 }
 static int folder_nth(int f,int k){for(int i=0;i<count;i++)if(folder_of(i)==f){if(k--==0)return i;}return -1;}
+static void folder_home_tick(void){
+    float goal=folder_inline()?1.f:0.f;
+    folder_expand+=(goal-folder_expand)*(1-expf(-12.f*dt));if(fabsf(goal-folder_expand)<.002f)folder_expand=goal;
+    if(zone!=HOME||folder_index(selected)<0)return;
+    int f=folder_index(selected),n=folder_members(f);float pos=0,target=0;
+    for(int k=0;k<n;k++){
+        float q=folder_inline()&&k==folder_cursor?1:0;
+        folder_child_scale[k]+=(q-folder_child_scale[k])*(1-expf(-16.f*dt));
+        if(k==folder_cursor)target=fmaxf(0,pos-124);
+        pos+=101+60*folder_child_scale[k]+4;
+    }
+    folder_slide+=((folder_inline()?target:0)-folder_slide)*(1-expf(-16.f*dt));
+}
+static float folder_child_y(void){return content_y+tile_size[home_pos]+tile_size[home_pos]*.22f+26;}
+static void folder_home_draw(void){
+    int f=folder_index(selected);if(f<0)return;
+    int n=folder_members(f);float a=ui_alpha,y=folder_child_y(),x=72-folder_slide;
+    ui_alpha=a*smooth01(focus_age/.16f);
+    vita2d_set_clip_rectangle(0,64,960,478);vita2d_enable_clipping();
+    for(int k=0;k<n;k++){
+        float size=101+60*folder_child_scale[k];int ix=folder_nth(f,k);
+        if(ix>=0&&x+size>=0&&x<960)tile(ix,x,y,size,folder_inline()&&k==folder_cursor);
+        x+=size+4;
+    }
+    vita2d_disable_clipping();ui_alpha=a;
+    if(folder_inline()&&n>0){int ix=folder_nth(f,folder_cursor);if(ix>=0)text(72,y+191,.92f,WHITE,apps[ix].name);}
+}
 static void folder_draw(void){
-    if(!folder_mode)return;box(0,0,960,544,C(3,24,79,250));
+    if(!folder_mode||folder_inline())return;box(0,0,960,544,C(3,24,79,250));
     if(folder_mode==1){page_title("Add to Folder");for(int i=0;i<=folder_n&&i<folder_cursor+9;i++){int top=folder_cursor>7?folder_cursor-7:0;if(i<top)continue;float y=91+(i-top)*43;if(i==folder_cursor)outline(144,y,670,40);text(160,y+26,.90f,WHITE,i==0?"Create New":folders[i-1].name);}return;}
     if(folder_mode==4||folder_mode==5){page_title(folders[folder_current].name);const char *r[]={"Edit Folder","Delete Folder","Cancel"};if(folder_mode==5){text(144,132,.9f,WHITE,"Delete Folder?");text(144,171,.78f,LIGHT,"Games and applications will not be deleted.");}for(int i=0;i<(folder_mode==5?2:3);i++){float y=(folder_mode==5?215:100)+i*48;if(i==folder_cursor)outline(144,y,670,42);text(160,y+28,.9f,WHITE,folder_mode==5?(i?"Cancel":"Delete Folder"):r[i]);}return;}
     int editing=folder_mode==2,total=editing?count:folder_members(folder_current);
@@ -74,12 +107,25 @@ static void folder_draw(void){
         float x=72+(k%4)*205,y=editing?132:108;y+=(k-start)/4*107;
         box(x,y,198,99,C(23,83,167,170));vita2d_texture *tex=icon_for(ix);if(tex)fit_art(tex,x+3,y+4,86,86,1);else glyph(I_APP,x+23,y+20,46,LIGHT);
         native_fit(x+94,y+25,99,.67f,WHITE,apps[ix].name);
-        if(editing){box(x+175,y+76,16,16,C(0,21,64,230));if(folder_draft[ix])text(x+175,y+89,.8f,WHITE,"✓");}
+        if(editing){
+            float bx=x+175,by=y+76;unsigned ec=folder_draft[ix]?WHITE:LIGHT;
+            box(bx,by,16,16,C(0,21,64,230));box(bx,by,16,1,ec);box(bx,by+15,16,1,ec);box(bx,by,1,16,ec);box(bx+15,by,1,16,ec);
+            if(folder_draft[ix]){for(int j=0;j<4;j++)box(bx+3+j,by+7+j,2,2,WHITE);for(int j=0;j<7;j++)box(bx+6+j,by+10-j,2,2,WHITE);}
+        }
         if(k==folder_cursor)outline(x,y,198,99);
     }
     if(editing){box(710,475,178,35,C(11,65,150,220));centered(799,498,.86f,WHITE,"Confirm");if(folder_cursor==-1)outline(710,475,178,35);}
 }
 static void folder_input(unsigned p){
+    if(folder_inline()){
+        int total=folder_members(folder_current);
+        if(p&(SCE_CTRL_UP|SCE_CTRL_CIRCLE)){folder_mode=0;focus_age=0;return;}
+        if(!total){folder_mode=0;return;}
+        if(p&SCE_CTRL_LEFT)folder_cursor=clamp(folder_cursor-1,total-1);
+        if(p&SCE_CTRL_RIGHT)folder_cursor=clamp(folder_cursor+1,total-1);
+        if(p&SCE_CTRL_CROSS){int ix=folder_nth(folder_current,folder_cursor);if(ix>=0){launch_pending=ix;launch_mix=0;}}
+        return;
+    }
     if(p&SCE_CTRL_CIRCLE){folder_mode=0;return;}
     if(folder_mode==1){if(p&SCE_CTRL_UP)folder_cursor=clamp(folder_cursor-1,folder_n);if(p&SCE_CTRL_DOWN)folder_cursor=clamp(folder_cursor+1,folder_n);if(p&SCE_CTRL_CROSS){if(!folder_cursor&&folder_n>=FOLDER_MAX)return;folder_edit(folder_cursor-1,folder_seed);}return;}
     if(folder_mode==4||folder_mode==5){
@@ -93,6 +139,7 @@ static void folder_input(unsigned p){
     if(p&SCE_CTRL_CROSS){if(editing){if(folder_cursor==-2)folder_keyboard();else if(folder_cursor==-1)folder_commit();else folder_draft[folder_cursor]=!folder_draft[folder_cursor];}else{int ix=folder_nth(folder_current,folder_cursor);if(ix>=0){folder_mode=0;selected=ix;launch();}}}
 }
 static void folder_touch(float x,float y){
+    if(folder_inline()){float xx=72-folder_slide,yy=folder_child_y();int n=folder_members(folder_current);for(int k=0;k<n;k++){float sz=101+60*folder_child_scale[k];if(x>=xx&&x<xx+sz&&y>=yy&&y<yy+sz){int same=k==folder_cursor;folder_cursor=k;if(same)folder_input(SCE_CTRL_CROSS);return;}xx+=sz+4;}if(y<yy)folder_input(SCE_CTRL_UP);return;}
     if(folder_mode==1){int top=folder_cursor>7?folder_cursor-7:0;int i=top+(int)((y-91)/43);if(x>=144&&x<814&&y>=91&&i<=folder_n){folder_cursor=i;folder_input(SCE_CTRL_CROSS);}return;}
     if(folder_mode==4||folder_mode==5){int base=folder_mode==5?215:100,i=(int)((y-base)/48);if(x>=144&&x<814&&y>=base&&i<(folder_mode==5?2:3)){folder_cursor=i;folder_input(SCE_CTRL_CROSS);}return;}
     int edit=folder_mode==2,total=edit?count:folder_members(folder_current);

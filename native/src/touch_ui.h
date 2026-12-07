@@ -2,7 +2,7 @@
 /* VitaFlux gesture semantics: front touch, 10px slop, incremental deltas,
  * release-only taps, exclusive ownership during gesture. VitaOrbis adds
  * filtered velocity and bounded kinetic scrolling without UI overlays. */
-enum { TD_NONE,TD_HOME,TD_FUNCTION,TD_NEWS,TD_LIBRARY,TD_GALLERY,TD_LIST,TD_STORE,TD_INFO,TD_PHOTO };
+enum { TD_NONE,TD_HOME,TD_FUNCTION,TD_NEWS,TD_LIBRARY,TD_GALLERY,TD_LIST,TD_STORE,TD_INFO,TD_PHOTO,TD_HOME_FOLDER };
 static struct {int down,drag,axis,mode,z,sub,blocked;float sx,sy,x,y,v,carry;uint64_t stamp,began;} tg;
 static int hit(float x,float y,float a,float b,float w,float h){return x>=a&&x<a+w&&y>=b&&y<b+h;}
 static void touch_reset(void){memset(&tg,0,sizeof tg);touch_home_manual=0;}
@@ -31,6 +31,7 @@ static void touch_tap(float x,float y,int held){
                 news_scroll=i;return;
             }return;
         }
+        if(zone==HOME&&folder_index(selected)>=0&&!folder_mode&&y>=folder_child_y()&&y<folder_child_y()+110){int f=folder_index(selected),k=(int)((x-72)/105);if(x>=72&&k>=0&&k<folder_members(f)){folder_open(f);folder_cursor=k;return;}}
         if(zone==HOME&&footer_mix>.8f&&y>=544-64*smooth01(footer_mix)){if(x<255)input(SCE_CTRL_LTRIGGER);else if(x<480)input(SCE_CTRL_RTRIGGER);return;}
         for(int i=0;i<=home_count;i++){
             float sz=tile_size[i],tx=72+tile_x[i]-scroll;
@@ -92,6 +93,7 @@ static void touch_tap(float x,float y,int held){
     }
 }
 static int touch_mode(float x,float y,int axis){
+    if(folder_inline()&&x>=24&&axis==1)return TD_HOME_FOLDER;
     if(folder_mode||option_open||sort_open||x<24)return TD_NONE;
     if(zone==HOME){if(axis==1&&y>=64&&y<465)return TD_HOME;return TD_NONE;}
     if(zone==FUNCTIONS)return axis==1?TD_FUNCTION:TD_NONE;
@@ -104,14 +106,15 @@ static int touch_mode(float x,float y,int axis){
     if(zone==PHOTO_VIEW&&axis==1&&!media_panel&&!media_information)return TD_PHOTO;
     return TD_NONE;
 }
-static float touch_stride(int mode){return mode==TD_HOME?108:mode==TD_FUNCTION?79:mode==TD_NEWS?(tg.axis==1?220:108):mode==TD_LIBRARY?(tg.axis==1?155:112):mode==TD_GALLERY?(tg.axis==1?200:116):mode==TD_LIST?61:mode==TD_STORE?38:mode==TD_INFO?24:180;}
+static float touch_stride(int mode){return mode==TD_HOME?108:mode==TD_HOME_FOLDER?105:mode==TD_FUNCTION?79:mode==TD_NEWS?(tg.axis==1?220:108):mode==TD_LIBRARY?(tg.axis==1?155:112):mode==TD_GALLERY?(tg.axis==1?200:116):mode==TD_LIST?61:mode==TD_STORE?38:mode==TD_INFO?24:180;}
 static void touch_delta(float d){
     if(tg.mode==TD_HOME){touch_home_set(touch_home_index-d/touch_stride(TD_HOME));return;}
     if(!tg.mode)return;
     tg.carry-=d;float step=touch_stride(tg.mode);
     for(int k=0;k<8&&fabsf(tg.carry)>=step;k++){
         int dir=tg.carry>0?1:-1;tg.carry-=dir*step;
-        if(tg.mode==TD_FUNCTION)function=clamp(function+dir,FUNC_COUNT-1);
+        if(tg.mode==TD_HOME_FOLDER){int n=folder_members(folder_current);if(n)folder_cursor=clamp(folder_cursor+dir,n-1);}
+        else if(tg.mode==TD_FUNCTION)function=clamp(function+dir,FUNC_COUNT-1);
         else if(tg.mode==TD_NEWS){int n=news_activity_count();if(n)news_scroll=clamp(news_scroll+dir*(tg.axis==1?1:3),n-1);}
         else if(tg.mode==TD_LIBRARY&&lib_count){cat_focus=0;lib_pos=clamp(lib_pos+dir*(tg.axis==1?1:LIB_COLS),lib_count-1);}
         else if(tg.mode==TD_GALLERY&&media_count){media_focus=1;media_pos=clamp(media_pos+dir*(tg.axis==1?1:3),media_count-1);}

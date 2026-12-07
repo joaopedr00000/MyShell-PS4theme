@@ -93,6 +93,11 @@ static int news_scroll;
 static struct {char name[64];int n;char ids[MAX_APPS][10];} folders[FOLDER_MAX];
 static int folder_n,folder_mode,folder_current,folder_cursor,folder_origin,folder_seed=-1,folder_ime,folder_draft[MAX_APPS];
 static char folder_name[64];
+static float folder_expand,folder_slide,folder_child_scale[MAX_APPS];
+static int folder_inline(void){return folder_mode==3&&folder_origin==HOME;}
+static void folder_home_draw(void);
+static void folder_home_tick(void);
+static int folder_nth(int f,int k);
 static int folder_of(int ix);
 static void folder_reindex(void);
 static int folder_index(int ix){int f=ix-count-FOLDER_BASE;return f>=0&&f<folder_n?f:-1;}
@@ -850,10 +855,12 @@ static void update_layout(void){
         lib_scroll+=(top*LIB_STEP-lib_scroll)*k;
         if(fabsf(top*LIB_STEP-lib_scroll)<.4f)lib_scroll=top*LIB_STEP;
     }
+    folder_home_tick();
     if(!home_zone(zone))return;
     function_mix+=((zone==FUNCTIONS?1.f:0.f)-function_mix)*k;
     if(fabsf(function_mix-(zone==FUNCTIONS?1.f:0.f))<.002f)function_mix=zone==FUNCTIONS?1.f:0.f;
     float target_y=zone==FUNCTIONS?459:zone==DETAILS&&selected==count+SYS_NEWS?-95:zone==DETAILS?77:104;
+    if(zone==HOME&&folder_index(selected)>=0)target_y-=65*smooth01(folder_expand);
     float fy=zone==FUNCTIONS?368:55;
     content_y+=(target_y-content_y)*k;function_y+=(fy-function_y)*k;
     for(int i=0;i<11;i++)function_scale[i]+=((i==function?1.f:0.f)-function_scale[i])*k;
@@ -1217,12 +1224,16 @@ static int social_worker(SceSize args,void *arg){
     (void)args;(void)arg;
     int np=sceSysmoduleLoadModule(SCE_SYSMODULE_NP);
     int basic=sceSysmoduleLoadModule(SCE_SYSMODULE_NP_BASIC);
+    int np_loaded=sceSysmoduleIsLoaded(SCE_SYSMODULE_NP),basic_loaded=sceSysmoduleIsLoaded(SCE_SYSMODULE_NP_BASIC);
+    log_event("presence modules np=%08X loaded=%08X basic=%08X loaded=%08X",(unsigned)np,(unsigned)np_loaded,(unsigned)basic,(unsigned)basic_loaded);
     /* Probe existing service only: no unverified init ABI, no login or mutation. */
     while(!atomic_load(&social_stop)){
         int state=-1,count=-1,entries_rc=-1;SceSize received=0;
-        int sr=np<0?np:sceNpGetServiceState(&state);
-        if(np>=0)account_name_psn();
-        int cr=basic<0?basic:sceNpBasicGetFriendListEntryCount(&count);
+        int sr=(np>=0||np_loaded==0)?sceNpGetServiceState(&state):np;
+        if(np>=0||np_loaded==0)account_name_psn();
+        int cr=(basic>=0||basic_loaded==0)?sceNpBasicGetFriendListEntryCount(&count):basic;
+        /* Publish presence before friend list requests, which can be slow. */
+        atomic_store(&social_state,sr>=0?state:-1);atomic_store(&social_state_rc,sr);atomic_fetch_add(&social_ready,1);
         if(cr>=0&&count>0&&count<=2000){
             if(!atomic_load(&friend_snapshot)){
                 friend_pending_count=0;
@@ -1321,9 +1332,12 @@ static void draw_home_footer(void){
 }
 static long long trophy_home_total=-1;
 static void presence_dot(float x,float y){
-    if(profile!=1||atomic_load(&social_ready)<=0||atomic_load(&social_state_rc)<0)return;
-    int st=atomic_load(&social_state);if(st==3)vita2d_draw_fill_circle(x,y+ui_y,4,opacity(C(103,195,255,255)));
-    /* Unknown/transitional states never produce a false online indicator. */
+    if(profile!=1)return;
+    int online=atomic_load(&social_ready)>0&&atomic_load(&social_state_rc)>=0&&atomic_load(&social_state)==3;
+    /* A hollow neutral marker is visible even when the service is unavailable;
+       blue fill is reserved for the observed online state. */
+    vita2d_draw_fill_circle(x,y+ui_y,4,opacity(online?C(139,211,255,255):C(155,182,213,220)));
+    vita2d_draw_fill_circle(x,y+ui_y,2.5f,opacity(online?C(61,158,239,255):C(16,67,143,255)));
 }
 static void topbar(void){
     char clock[32]="--:--";time_t now=time(NULL);struct tm *tm=localtime(&now);
@@ -1402,7 +1416,7 @@ static void tile(int ix,float x,float y,float size,int active){
     }else {
         int id=ix-count;if(id==SYS_STORE&&store_tile_tex)fit_art(store_tile_tex,x,y,size,size,1);else if(id==SYS_NEWS&&news_tile_tex)fit_art(news_tile_tex,x,y,size,size,1);else if(id>=0&&id<=SYS_PLAYROOM)ui_icon(system_icons[id],x+size*.17f,y+size*.17f,size*.66f);
     }
-    if(active&&ix==count+SYS_NEWS){
+    if(active&&(ix==count+SYS_NEWS||folder_index(ix)>=0)){
         float h=roundf(size*.22f);box(x,y+size,size,h,C(5,76,191,255));
         outline(x,y,size,size+h);
         float cx=x+size*.5f,cy=y+size+h*.47f;
@@ -1450,7 +1464,7 @@ static void home_draw(void){
         float size=tile_size[i],x=72+tile_x[i]-scroll;
         if(x+size<0||x>960)continue;
         if(i==home_pos&&option_mix>.002f&&!option_library)continue;
-        tile(i<home_count?home_items[i]:count,x,content_y,size,i==home_pos&&zone!=FUNCTIONS);
+        tile(i<home_count?home_items[i]:count,x,content_y,size,i==home_pos&&zone!=FUNCTIONS&&!folder_inline());
     }
     vita2d_disable_clipping();ui_alpha=a;
     if(zone!=FUNCTIONS){
@@ -1472,6 +1486,7 @@ static void home_draw(void){
         ui_alpha=a;
     }
     if(zone==DETAILS&&selected==count+SYS_NEWS&&page_age>=.36f)news_preview();
+    if(zone==HOME&&folder_index(selected)>=0)folder_home_draw();
 
 }
 #include "boot_manager.h"
@@ -1755,6 +1770,7 @@ static void move_zone(int z){
     if(z==SETTINGS_SUB){settings_item=0;sub_focus=0;settings_age=0;}
     if(z==SETTINGS&&zone!=SETTINGS_SUB&&zone!=SOCIAL_PAGE){setting=0;settings_focus=0;}
     if(z!=SOCIAL_PAGE&&z!=SETTINGS)settings_social_return=0;
+    if(z!=HOME&&folder_inline())folder_mode=0;
     if(z==HOME||z==FUNCTIONS)home_sync();
     if(z!=LIBRARY)sort_open=0;
     zone=z;option_open=0;if(z==WELCOME)welcome_age=page_from==LOGIN?INTRO_END:8.2f;if(z==POWER_MENU)power_pos=0;music_update();if(z==LIBRARY&&page_from!=INFO_PAGE){cat_focus=1;lib_collapse=0;cat=(cat>APPLICATIONS&&cat!=FOLDERS)?ALL:cat;rebuild_library();lib_rail_focus=folder_cat_row();lib_select_x=lib_pos%LIB_COLS;lib_select_y=lib_pos/LIB_COLS;}
