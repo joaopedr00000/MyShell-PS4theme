@@ -1231,9 +1231,9 @@ static int social_worker(SceSize args,void *arg){
         int state=-1,count=-1,entries_rc=-1;SceSize received=0;
         int sr=(np>=0||np_loaded==0)?sceNpGetServiceState(&state):np;
         if(np>=0||np_loaded==0)account_name_psn();
-        int cr=(basic>=0||basic_loaded==0)?sceNpBasicGetFriendListEntryCount(&count):basic;
         /* Publish presence before friend list requests, which can be slow. */
         atomic_store(&social_state,sr>=0?state:-1);atomic_store(&social_state_rc,sr);atomic_fetch_add(&social_ready,1);
+        int cr=(basic>=0||basic_loaded==0)?sceNpBasicGetFriendListEntryCount(&count):basic;
         if(cr>=0&&count>0&&count<=2000){
             if(!atomic_load(&friend_snapshot)){
                 friend_pending_count=0;

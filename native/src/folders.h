@@ -87,7 +87,7 @@ static void folder_home_draw(void){
     int f=folder_index(selected);if(f<0)return;
     int n=folder_members(f);float a=ui_alpha,y=folder_child_y(),x=72-folder_slide;
     ui_alpha=a*smooth01(focus_age/.16f);
-    vita2d_set_clip_rectangle(0,64,960,478);vita2d_enable_clipping();
+    vita2d_set_clip_rectangle(0,64,960,500);vita2d_enable_clipping();
     for(int k=0,ix=0;ix<count&&k<n;ix++){if(folder_of(ix)!=f)continue;
         float size=101+40*folder_child_scale[k];
         if(x+size>=0&&x<960)tile(ix,x,y,size,folder_inline()&&k==folder_cursor);
