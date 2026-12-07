@@ -1351,6 +1351,8 @@ static void shoulder_hint(float x,float y,const char *key,const char *label){
     text(x+39,y+21,.72f,WHITE,label);
 }
 static void draw_home_footer(void){
+    /* The temporary Home shoulder hints must never bleed into another page. */
+    if(zone!=HOME)return;
     if(zone==HOME&&folder_index(selected)>=0&&!folder_inline()&&!option_open){
         box(0,480,960,1,C(150,200,255,110));ref_button(RB_START,54,488,35,13);centered(71.5f,498,.46f,WHITE,"START");text(94,500,.76f,WHITE,"Options Menu");user_footer(480);return;
     }
@@ -1468,6 +1470,33 @@ static void tile(int ix,float x,float y,float size,int active){
     }
 }
 static void news_preview(void);
+/* Friends focus preview from supplied 1152x502 crop. This API currently returns
+ * actual friend names only. Never promote unverified friends to online. */
+static void friends_focus_preview(void){
+    float a=ui_alpha,m=smooth01(function_scale[2])*function_mix;
+    if(m<.01f)return;
+    ui_alpha=a*m;
+    text(94,66,.84f,LIGHT,"Friends");
+    if(profile!=1||friend_status!=0||friend_display_count<=0){
+        centered(486,183,.85f,LIGHT,profile!=1?"Sign in to view friends":friend_status!=0?"Native data unavailable":"No friends");
+        ui_alpha=a;return;
+    }
+    int n=friend_display_count<3?friend_display_count:3;
+    for(int i=0;i<n;i++){
+        float x=222,y=88+72*i+(1-m)*13;
+        ui_alpha=a*m*(i==2?.40f:1.f);
+        box(x,y,529,66,C(26,83,161,98));
+        unsigned edge=C(186,220,255,130);
+        box(x,y,529,1,edge);box(x,y+65,529,1,edge);
+        box(x,y,1,66,edge);box(x+528,y,1,66,edge);
+        box(x+1,y+1,64,64,C(7,28,80,110));
+        ui_icon(2,x+17,y+17,31);
+        text(x+74,y+23,.94f,WHITE,friend_names[i]);
+        /* Presence, trophy level, avatar and rich presence are intentionally absent
+         * until the relevant native interfaces are verified. */
+    }
+    ui_alpha=a;
+}
 static void home_draw(void){
     float a=ui_alpha;
     ui_alpha=a*(1.f-function_mix);if(ui_alpha>.015f)topbar();ui_alpha=a;
@@ -1495,9 +1524,10 @@ static void home_draw(void){
             }
         }
         ui_alpha=a;
+        if(zone==FUNCTIONS&&function==2)friends_focus_preview();
     }
     if(zone==DETAILS&&selected==count+SYS_NEWS){if(page_age>=.36f)news_preview();ui_alpha=a;return;}
-    ui_alpha=a*(1.f-.43f*function_mix);
+    ui_alpha=a*(1.f-.43f*function_mix)*(1.f-function_mix*smooth01(function_scale[2]));
     vita2d_set_clip_rectangle(0,64,960,544);vita2d_enable_clipping();
     for(int i=0;i<=home_count;i++){
         float size=tile_size[i],x=72+tile_x[i]-scroll;
@@ -1541,10 +1571,19 @@ static void settings_menu_icon(int i,float x,float y){
     else ui_icon(icons[i],x,y,26);
 }
 static float settings_list_scroll;
+/* Settings reference: 1352x782 -> 960x544, footer separator y=486.
+ * Keep it independent from the transient home footer and within the safe area. */
 static void settings_ref_footer(void){
-    box(0,480,960,1,C(157,203,255,66));
-    ref_button(RB_CROSS,48,487,17,17);text(67,500,.76f,WHITE,"Enter");
-    ref_button(RB_CIRCLE,128,487,17,17);text(149,500,.76f,WHITE,"Back");user_footer(480);
+    box(0,486,960,1,C(157,203,255,86));
+    ref_button(RB_CROSS,42,491,18,18);text(62,507,.80f,WHITE,"Enter");
+    ref_button(RB_CIRCLE,126,491,18,18);text(146,507,.80f,WHITE,"Back");
+    float x=750;
+    if(profile==1&&avatar_tex)fit_art(avatar_tex,x,488,27,27,1);
+    else glyph(I_USER,x,488,27,LIGHT);
+    const char *name=profile==2?tr("Guest"):profile==0?tr("New User"):player_name;
+    float scale=.80f;while(scale>.52f&&vita2d_pgf_text_width(font,scale,name)>136)scale-=.04f;
+    text(x+32,507,scale,WHITE,name);
+    /* No PS Plus badge without confirmed entitlement. */
 }
 static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,7};return n[g];}
 static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,960,1,C(157,203,255,66));}

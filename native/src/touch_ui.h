@@ -12,6 +12,7 @@ static void touch_home_set(float f){
 }
 static void touch_func(int i){function=clamp(i,FUNC_COUNT-1);if(zone!=FUNCTIONS)move_zone(FUNCTIONS);input(SCE_CTRL_CROSS);}
 static void touch_tap(float x,float y,int held){
+    if(!held&&!folder_mode&&!option_open&&!ref_notice&&(zone==SETTINGS||zone==SETTINGS_SUB||zone==SOCIAL_PAGE||ref_page)&&y>=486&&y<530&&x>=32&&x<210){input(x<120?SCE_CTRL_CROSS:SCE_CTRL_CIRCLE);return;}
     if(ref_touch(x,y))return;
     if(launch_pending>=0)return;
     if(folder_mode){if(!held)folder_touch(x,y);return;}
@@ -22,7 +23,7 @@ static void touch_tap(float x,float y,int held){
     if(zone==WELCOME){input(SCE_CTRL_CROSS);return;}
     if(zone==LOGIN){for(int i=0;i<3;i++)if(hit(x,y,480+(i-1)*172-72,229,144,174)){profile=i;input(SCE_CTRL_CROSS);return;}return;}
     if(zone==HOME||zone==FUNCTIONS||zone==DETAILS){
-        if(zone==FUNCTIONS){for(int i=0;i<FUNC_COUNT;i++)if(hit(x,y,85+79*i-36,function_y-36,72,100)){touch_func(i);return;}}
+        if(zone==FUNCTIONS){if(function==2&&x>=222&&x<751&&y>=88&&y<304&&friend_status==0&&friend_display_count>0){int i=(int)((y-88)/72);if(i<friend_display_count){touch_func(2);ref_social_tab=1;ref_social_rail=0;social_item=i;}return;}for(int i=0;i<FUNC_COUNT;i++)if(hit(x,y,85+79*i-36,function_y-36,72,100)){touch_func(i);return;}}
         else if(y<64){if(x>=45&&x<91)touch_func(0);else if(x>=91&&x<143)touch_func(1);else if(x>=340&&x<401)touch_func(2);else if(x>=401&&x<630)touch_func(7);else if(x>=635&&x<745)touch_func(8);return;}
         if(zone==DETAILS&&selected==count+SYS_NEWS){
             int first=(news_scroll/3)*3;if(first>=3)first-=3;
