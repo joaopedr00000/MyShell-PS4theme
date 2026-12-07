@@ -176,6 +176,8 @@ static float content_y=104, function_y=170, scroll, function_mix, lib_scroll;
 static float ui_alpha=1.f,ui_y=0.f,page_age=1.f,focus_age=1.f;
 static int page_from=WELCOME,option_open,option_pos,launch_pending=-1;
 static float lib_rail_focus,lib_select_x,lib_select_y,lib_collapse;
+static int touch_home_manual;
+static float touch_home_index;
 static float option_mix,launch_mix,profile_scale[3]={0,1,0},function_scale[11]={0,1};
 #define LIB_COLS 3
 #define LIB_ROWS 4
@@ -840,6 +842,7 @@ static void update_layout(void){
     }
     /* Anchor selected tile near the left, even at the end of the row. */
     float target=fmaxf(0,tile_x[home_pos]-124);
+    if(touch_home_manual&&zone==HOME){int i=(int)touch_home_index,j=i<home_count?i+1:i;float f=touch_home_index-i;target=fmaxf(0,tile_x[i]+(tile_x[j]-tile_x[i])*f-124);}
     float old_scroll=scroll;scroll+=(target-scroll)*(1-expf(-19*dt));
     float velocity=fmaxf(-1.f,fminf(1.f,(scroll-old_scroll)/(dt*850.f)));
     scroll_motion+=(velocity-scroll_motion)*(1-expf(-7.f*dt));
@@ -1848,6 +1851,7 @@ static void input(unsigned p){
         if((p&SCE_CTRL_CROSS)&&selected!=count+SYS_NEWS)launch();
     }
 }
+#include "touch_ui.h"
 int main(void){
     sceIoMkdir(DATA,0777);sceIoMkdir(DATA "/covers",0777);sceIoMkdir(DATA "/backgrounds",0777);
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
@@ -1863,7 +1867,7 @@ int main(void){
     font=vita2d_load_default_pgf();if(!font){log_event("font load failed");vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();
-    scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT,SCE_TOUCH_SAMPLING_STATE_START);
     sceIoRemove(OB_EXIT);if(ob_take_return()){home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
     start_loader();load_effects();avatar_start();meta_start();trophy_art_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
@@ -1893,7 +1897,7 @@ int main(void){
         int osi=settings_item,oss=social_item,oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume,oo=option_open,oop=option_pos;
         int browser_was_open=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice;
         int egg_before=egg_kind;
-        if(egg_kind){if(press&SCE_CTRL_CIRCLE)egg_finish();}else input(press);
+        if(egg_kind){touch_reset();if(press&SCE_CTRL_CIRCLE)egg_finish();}else if(touch_update(press)){press=0;}else input(press);
         int browser_error_opened=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice&&!browser_was_open;
         if(os!=selected||of!=function||op!=profile||ol!=lib_pos||oc!=cat)focus_age=0;
         if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.55f);}
