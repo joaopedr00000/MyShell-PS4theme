@@ -1601,10 +1601,26 @@ static void list_draw(void){
         unsigned edge=C(156,200,250,180);
         box(520,74,369,1,edge);box(520,105,369,1,edge);box(520,75,1,30,edge);box(888,75,1,30,edge);
         if(!cat_focus){
-            box(521,75,17,11,C(0,13,56,200));box(521,85,18,1,edge);box(538,75,1,11,edge);
-            glyph(I_TRIANGLE,525,76,8,C(72,216,190,255));
+            /* The reference really has a small shortcut tab, not a clipped
+               glyph. Draw at native pixel size: the general 24-unit glyph
+               at size 8 had a subpixel stroke (0.48 px). */
+            box(521,75,17,10,C(0,13,56,255));
+            box(521,85,18,1,edge);box(538,75,1,10,edge);
+            unsigned tri=C(48,222,192,255);
+            box(529,76,2,1,tri);
+            box(528,77,2,1,tri);box(530,77,2,1,tri);
+            box(528,78,1,1,tri);box(531,78,1,1,tri);
+            box(527,79,1,1,tri);box(532,79,1,1,tri);
+            box(526,80,2,1,tri);box(532,80,2,1,tri);
+            box(525,81,2,1,tri);box(533,81,2,1,tri);
+            box(525,82,10,1,tri);
         }
-        text(548,95,.77f,WHITE,sortlabel);glyph(I_DOWN,868,83,12,LIGHT);
+        text(549,95,.77f,WHITE,sortlabel);
+        /* Reference chevron: 12x6, full single-pixel stroke. */
+        for(int i=0;i<6;i++){
+            box(868+i,87+i,1,1,LIGHT);
+            box(879-i,87+i,1,1,LIGHT);
+        }
         float y0=125.f,scrolled=lib_scroll/LIB_STEP*rstep;
         /* Keep the focused card fully inside the clip even while the rail
            animates and the logical selection changes faster than scroll. */
