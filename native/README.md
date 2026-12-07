@@ -135,3 +135,6 @@ Direct AVC/AAC codec path adapted from ThePurpleChat and TwitchonVita; VitaFlux 
 
 ## Optional auto-start experiment
 Settings > System > Install/Uninstall auto-start plugin. User-mode SceShell module under *main, active taiHEN config (ux0 first, then ur0), backup and checked replacement, restart requested only after config update. SELECT skips redirect, L+R disables redirects for session. Exit VitaOrbis leaves original LiveArea; manual reopening re-arms. Uses documented app-specific URIs for supported native titles instead of psgm; unrecognized NPXS titles are not launched blindly. No changes to theme, audio, Store mock, browser mock or player. Requires persistent CFW for cold boot; firmware and hardware behavior not yet verified. ThePurpleChat public main did not expose the plugin installer; implementation independent, inspired by documented VitaAutoLauncher and VitaXMB behavior.
+
+## AutoBoot v2
+Direct home on cold boot and return; explicit launch handoff and full process list, including suspended apps. Media Player hides both test entries, normal playback unchanged. Update plugin by uninstalling the old version and reinstalling after restart. Hardware verification pending.

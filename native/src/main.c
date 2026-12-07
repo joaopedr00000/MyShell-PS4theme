@@ -1419,8 +1419,8 @@ static void system_draw(void){
     }
     if(system_page==SYS_STORE||system_page==SYS_BROWSER||system_page==SYS_PLAYROOM)return;
     if(system_page==SYS_MEDIA){
-        const char *items[]={"Browse photos and videos","MP4 hardware test","MJPEG software test","Browse photos"};
-        for(int i=0;i<4;i++){float y=115+i*53;if(i==system_pos)setting_selection(144,y,670);setting_line(144,y,670,items[i],NULL,18);}
+        const char *items[]={"Browse photos and videos","Browse photos"};
+        for(int i=0;i<2;i++){float y=115+i*53;if(i==system_pos)setting_selection(144,y,670);setting_line(144,y,670,items[i],NULL,18);}
     }
 }
 #include "offline_apps.h"
@@ -1518,11 +1518,11 @@ static void launch_now(void){
     char uri[80];const char *tid=apps[selected].id;const char *native=ob_native_uri(tid);
     if(!strncmp(tid,"NPXS",4)&&!native){snprintf(status,sizeof status,"System app must be opened from LiveArea");log_event("native URI unavailable id=%s",tid);return;}
     if(native)snprintf(uri,sizeof uri,"%s",native);else snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",tid);
-    ob_save_profile();
+    ob_save_profile();ob_prepare_launch(tid);
     log_event("launch request id=%s uri=%s",apps[selected].id,uri);flush_log();
     atomic_store(&music_active,0);
     int rc=sceAppMgrLaunchAppByUri(0xFFFFF,uri);
-    if(rc<0){music_update();home_sync();}
+    if(rc<0){sceIoRemove(OB_LAUNCH);music_update();home_sync();}
     log_event("launch result id=%s rc=%08X",apps[selected].id,(unsigned)rc);flush_log();
     if(rc<0)snprintf(status,sizeof status,"Launch failed: %08X",(unsigned)rc);
     else {apps[selected].recent=++recent_counter;apps[selected].local_launch=local_date_now();save_history();running=0;}
@@ -1540,10 +1540,10 @@ static void input(unsigned p){
     if(zone==SYSTEM_PAGE){
         if(system_page==SYS_STORE||system_page==SYS_BROWSER||system_page==SYS_PLAYROOM){offline_input(p);return;}
         if(p&SCE_CTRL_CIRCLE){move_zone(HOME);return;}
-        int n=system_page==SYS_NEWS?news_count:4;
+        int n=system_page==SYS_NEWS?news_count:2;
         if(n>0){if(p&SCE_CTRL_UP&&system_pos>0)system_pos--;if(p&SCE_CTRL_DOWN&&system_pos<n-1)system_pos++;
             if(p&SCE_CTRL_CROSS){if(system_page==SYS_NEWS){option_app=news_items[system_pos];info_parent=SYSTEM_PAGE;info_scroll=0;move_zone(INFO_PAGE);}
-                else if(system_pos==1||system_pos==2){media_mode=1;gallery_test(system_pos==2);}else {media_mode=1;gallery_enter();if(system_pos==3){media_album=0;media_filter=1;}move_zone(GALLERY);}}}return;
+                else {media_mode=1;gallery_enter();if(system_pos==1){media_album=0;media_filter=1;}move_zone(GALLERY);}}}return;
     }
     if(zone==LIBRARY&&sort_open){if(p&(SCE_CTRL_CIRCLE|SCE_CTRL_SQUARE)){sort_open=0;return;}if(p&SCE_CTRL_UP)sort_choice=clamp(sort_choice-1,3);if(p&SCE_CTRL_DOWN)sort_choice=clamp(sort_choice+1,3);if(p&SCE_CTRL_CROSS){lib_sort=sort_choice;sort_open=0;home_config(1);rebuild_library();}return;}
     if(zone==LIBRARY&&!option_open&&((p&SCE_CTRL_SQUARE)||(!cat_focus&&lib_pos<LIB_COLS&&(p&SCE_CTRL_UP)))){sort_choice=lib_sort;sort_open=1;return;}
@@ -1566,7 +1566,7 @@ static void input(unsigned p){
     if(zone==LOGIN){
         if(p&SCE_CTRL_LEFT)profile=clamp(profile-1,2);
         if(p&SCE_CTRL_RIGHT)profile=clamp(profile+1,2);
-        if(p&SCE_CTRL_CROSS)move_zone(HOME);
+        if(p&SCE_CTRL_CROSS){ob_save_profile();move_zone(HOME);}
         if(p&SCE_CTRL_CIRCLE)move_zone(WELCOME);
         return;
     }
@@ -1661,7 +1661,7 @@ int main(void){
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();
     scan();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
-    sceIoRemove(OB_EXIT);if(ob_take_return()){zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("boot automatic return profile=%d",profile);}
+    sceIoRemove(OB_EXIT);if(ob_take_return()){zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
     start_loader();load_effects();avatar_start();meta_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;

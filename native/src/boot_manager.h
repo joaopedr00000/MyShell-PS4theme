@@ -5,6 +5,7 @@
 #define OB_EXIT DATA "/boot.exit"
 #define OB_RETURN DATA "/boot.return"
 #define OB_PROFILE DATA "/boot.profile"
+#define OB_LAUNCH DATA "/boot.launch"
 static int ob_exists(const char *p){SceIoStat st;return sceIoGetstat(p,&st)>=0;}
 static int ob_flag(const char *p){FILE *f=fopen(p,"wb");if(!f)return 0;int ok=fputc('1',f)!=EOF;return fclose(f)==0&&ok;}
 static const char *ob_config(void){
@@ -71,6 +72,7 @@ static void ob_change(int install){
     }
     ob_cached=-1;
     if(!ob_edit(install)){snprintf(status,sizeof status,"taiHEN config edit failed; plugin disabled");return;}
+    sceIoRemove(OB_LAUNCH);
     if(install){sceIoRemove(OB_EXIT);sceIoRemove(OB_RETURN);sceIoRemove(OB_DISABLED);if(ob_exists(OB_DISABLED)){snprintf(status,sizeof status,"Plugin remains disabled");return;}}
     else {sceIoRemove(OB_PLUGIN);sceIoRemove(OB_EXIT);sceIoRemove(OB_RETURN);}
     log_event("boot plugin %s; restart requested",install?"installed":"removed");flush_log();
@@ -85,7 +87,8 @@ static const char *ob_native_uri(const char *id){
     };for(unsigned j=0;j<sizeof map/sizeof map[0];j++)if(!strcmp(id,map[j][0]))return map[j][1];return NULL;
 }
 static void ob_save_profile(void){char b='0'+profile;ob_write(OB_PROFILE,&b,1);}
+static void ob_prepare_launch(const char *tid){if(ob_installed()&&!ob_exists(OB_DISABLED)){if(!ob_write(OB_LAUNCH,tid,9))log_event("boot launch intent write failed");}}
 static int ob_take_return(void){
     if(!ob_exists(OB_RETURN))return 0;sceIoRemove(OB_RETURN);
-    FILE *f=fopen(OB_PROFILE,"rb");if(!f)return 0;int p=fgetc(f);fclose(f);if(p<'0'||p>'2')return 0;profile=p-'0';return 1;
+    FILE *f=fopen(OB_PROFILE,"rb");if(f){int p=fgetc(f);fclose(f);if(p>='0'&&p<='2')profile=p-'0';}return 1;
 }
