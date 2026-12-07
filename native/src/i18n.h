@@ -4,6 +4,7 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"PS button opens VitaOrbis (Beta)","Botão PS abre VitaOrbis (Beta)","Botón PS abre VitaOrbis (Beta)","Bouton PS ouvre VitaOrbis (Beta)","Tasto PS apre VitaOrbis (Beta)","PS-Taste öffnet VitaOrbis (Beta)"},
 {"Install auto-start plugin","Instalar plugin de inicialização","Instalar plugin de inicio","Installer le plugin de démarrage","Installa plugin di avvio","Autostart-Plugin installieren"},
 {"Uninstall auto-start plugin","Desinstalar plugin de inicialização","Desinstalar plugin de inicio","Désinstaller le plugin de démarrage","Disinstalla plugin di avvio","Autostart-Plugin deinstallieren"},
 {"Offline catalog","Catálogo offline","Catálogo sin conexión","Catalogue hors ligne","Catalogo offline","Offline-Katalog"},

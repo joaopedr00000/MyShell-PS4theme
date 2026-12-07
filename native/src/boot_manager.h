@@ -6,6 +6,7 @@
 #define OB_RETURN DATA "/boot.return"
 #define OB_PROFILE DATA "/boot.profile"
 #define OB_LAUNCH DATA "/boot.launch"
+#define OB_PS DATA "/boot.ps"
 static int ob_exists(const char *p){SceIoStat st;return sceIoGetstat(p,&st)>=0;}
 static int ob_flag(const char *p){FILE *f=fopen(p,"wb");if(!f)return 0;int ok=fputc('1',f)!=EOF;return fclose(f)==0&&ok;}
 static const char *ob_config(void){
@@ -74,10 +75,20 @@ static void ob_change(int install){
     if(!ob_edit(install)){snprintf(status,sizeof status,"taiHEN config edit failed; plugin disabled");return;}
     sceIoRemove(OB_LAUNCH);
     if(install){sceIoRemove(OB_EXIT);sceIoRemove(OB_RETURN);sceIoRemove(OB_DISABLED);if(ob_exists(OB_DISABLED)){snprintf(status,sizeof status,"Plugin remains disabled");return;}}
-    else {sceIoRemove(OB_PLUGIN);sceIoRemove(OB_EXIT);sceIoRemove(OB_RETURN);}
+    else {sceIoRemove(OB_PLUGIN);sceIoRemove(OB_EXIT);sceIoRemove(OB_RETURN);sceIoRemove(OB_PS);}
     log_event("boot plugin %s; restart requested",install?"installed":"removed");flush_log();
     int rc=scePowerRequestColdReset();if(rc<0){snprintf(status,sizeof status,"Restart manually (%08X)",(unsigned)rc);return;}
     running=0;
+}
+static int ob_ps_state=-1;
+static int ob_ps_enabled(void){if(ob_ps_state<0)ob_ps_state=ob_exists(OB_PS);return ob_ps_state;}
+static void ob_toggle_ps(void){
+    if(!ob_installed()){snprintf(status,sizeof status,"Install auto-start plugin first");return;}
+    int want=!ob_exists(OB_PS);
+    if(want){if(!ob_flag(OB_PS)){snprintf(status,sizeof status,"Cannot enable PS shortcut");return;}}
+    else {sceIoRemove(OB_PS);if(ob_exists(OB_PS)){snprintf(status,sizeof status,"Cannot disable PS shortcut");return;}}
+    ob_ps_state=want;
+    snprintf(status,sizeof status,"%s",want?"PS shortcut enabled (experimental)":"PS shortcut disabled");
 }
 static const char *ob_native_uri(const char *id){
     static const char *const map[][2]={

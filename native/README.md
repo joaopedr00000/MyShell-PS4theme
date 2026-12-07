@@ -176,3 +176,6 @@ English: compile normally, then run the Python command above with your authorize
 
 ## Account hotfix
 The account probe now runs independently in the avatar worker. Read only OID from ux0:/id.dat as local fallback; ignore synthetic userNNN registry names; prefer valid native PSN Online ID when available. No new social-service initialization, no account values logged. Hardware verification pending.
+
+## AutoBoot v4 — optional PS shortcut
+Settings > System > PS button opens VitaOrbis (Beta). Off by default. Read-only shell controller polling (25 ms), short press/release <=350 ms with 200 ms chord guard; requires observed LiveArea foreground. Never consumes system controller events, never kills a game or hides native dialog. Native launch flag 0x20000 follows VitaXMB NoLiveArea precedent; the system may ask to close a suspended game, or refuse. Direct-home marker is consumed at startup or resume. V3 cold boot and ordinary return logic retained. Existing installed plugin must be uninstalled, then reinstall from new VPK and enable option. Hardware validation required for PS bit, long hold, screenshot, native dialog and normal V3 behavior. No visual/audio asset changes.

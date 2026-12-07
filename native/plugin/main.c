@@ -15,6 +15,33 @@ static int alive(SceUID pid,const char *name){char b[16]={0};return pid>0&&sceAp
 static int native(const char *s){static const char *const a[]={"NPXS10000","NPXS10001","NPXS10002","NPXS10003","NPXS10004","NPXS10006","NPXS10008","NPXS10009","NPXS10010","NPXS10012","NPXS10014","NPXS10015","NPXS10016","NPXS10090"};for(unsigned i=0;i<sizeof a/sizeof a[0];i++)if(!strcmp(a[i],s))return 1;return 0;}
 static int app(const char *s){return s[0]&&strcmp(s,TITLE)&&strcmp(s,SHELL)&&(strncmp(s,"NPXS",4)||native(s));}
 static unsigned held(void){SceCtrlData p={0};sceCtrlPeekBufferPositive(0,&p,1);return p.buttons;}
+/* Peek only; never consume or suppress system controller events.
+   Shell privilege is required to distinguish PS from intercepted input.
+   25 ms samples, real elapsed time, and a post-release grace reject chords. */
+static unsigned ps_down,ps_cancel,ps_grace;
+static uint64_t ps_start,ps_release,ps_until;
+static int ps_ready;
+static void ps_reset(void){ps_down=ps_cancel=ps_grace=ps_ready=0;ps_start=ps_release=ps_until=0;}
+static void ps_sample(void){
+    SceCtrlData pad={0};
+    if(sceCtrlPeekBufferPositive(0,&pad,1)<=0){ps_reset();return;}
+    unsigned keys=pad.buttons;uint64_t now=sceKernelGetProcessTimeWide();
+    unsigned ps=keys&SCE_CTRL_PSBUTTON;
+    unsigned chord=keys&0x0000ffffu;
+    if(ps){
+        if(!ps_down){ps_down=1;ps_cancel=0;ps_start=now;ps_ready=ps_grace=0;}
+        if(chord||now-ps_start>350000)ps_cancel=1;
+    }else if(ps_down){
+        if(!ps_cancel&&!chord&&now-ps_start>=25000&&now-ps_start<=350000){ps_grace=1;ps_release=now;}
+        else ps_grace=0;
+        ps_down=0;
+    }
+    if(ps_grace){
+        if(chord||ps){ps_grace=0;}
+        else if(now-ps_release>=200000){ps_grace=0;ps_ready=1;ps_until=now+1500000;}
+    }
+    if(ps_ready&&now>ps_until)ps_ready=0;
+}
 /* Keep the known-working 16-slot cold-boot query from build 44.
    The explicit handoff supplements tracking only after the launcher is seen. */
 static int read_request(char *tid){
@@ -28,10 +55,15 @@ static int loop(SceSize n,void *arg){
     (void)n;(void)arg;int stable=0,armed=1,seen_orbis=0,session_off=0,waiting=0,wait_ticks=0,returning=0;
     char tracked[16]={0},target[10]={0};SceUID tracked_pid=-1;
     int request=0,request_age=0,cold=1,blocked_logged=0;
-    note("VitaOrbisBoot v3 started (build44 cold boot path)");
+    int ps_wait=0,ps_from_app=0,ps_was_enabled=0;
+    note("VitaOrbisBoot v4 started (v3 return, optional PS shortcut)");
     while(!stop){
-        sceKernelDelayThread(250000);unsigned b=held();
-        if(exists(DIR "/boot.disabled")||session_off)continue;
+        int ps_enabled=!cold&&!session_off&&exists(DIR "/boot.ps");
+        if(ps_enabled!=ps_was_enabled){ps_reset();ps_from_app=0;ps_was_enabled=ps_enabled;note(ps_enabled?"PS shortcut enabled":"PS shortcut disabled");}
+        if(ps_enabled){for(int sample=0;sample<10&&!stop;sample++){sceKernelDelayThread(25000);ps_sample();}}
+        else sceKernelDelayThread(250000);
+        unsigned b=held();
+        if(exists(DIR "/boot.disabled")||session_off){ps_reset();continue;}
         SceInt32 ids[16]={0};if(sceAppMgrGetRunningAppIdListForShell(ids,16)<0){stable=0;if(!blocked_logged){note("AppMgr list query failed");blocked_logged=1;}continue;}
         char fg[16]={0};SceUID fgpid=-1;int known=ids[0]&&name_for(ids[0],fg,&fgpid);
         if(cold&&known&&!strcmp(fg,SHELL)){
@@ -40,8 +72,9 @@ static int loop(SceSize n,void *arg){
             note("cold boot: shell ready");
         }
         int explicit_exit=exists(DIR "/boot.exit");
-        if(explicit_exit){armed=waiting=returning=request=0;tracked_pid=-1;stable=0;seen_orbis=0;sceIoRemove(DIR "/boot.launch");sceIoRemove(DIR "/boot.return");if((known&&strcmp(fg,TITLE))||!ids[0])sceIoRemove(DIR "/boot.exit");continue;}
+        if(explicit_exit){ps_reset();ps_wait=ps_from_app=0;armed=waiting=returning=request=0;tracked_pid=-1;stable=0;seen_orbis=0;sceIoRemove(DIR "/boot.launch");sceIoRemove(DIR "/boot.return");if((known&&strcmp(fg,TITLE))||!ids[0])sceIoRemove(DIR "/boot.exit");continue;}
         if(known&&!strcmp(fg,TITLE)){
+            ps_reset();ps_wait=ps_from_app=0;
             cold=0;
             if(!seen_orbis||waiting){note("launcher observed");seen_orbis=1;armed=1;waiting=0;stable=0;}
             if(read_request(target)){if(!request){request=1;request_age=0;note("launch intent");note(target);}}
@@ -51,6 +84,30 @@ static int loop(SceSize n,void *arg){
             continue;
         }
         if(waiting){if(++wait_ticks>=40){waiting=0;armed=0;sceIoRemove(DIR "/boot.return");note("launch not confirmed; stopped");}continue;}
+        /* Separate bounded PS path: leave the proven V3 boot/exit state alone.
+           A short press must be followed by the real LiveArea foreground.
+           A running game may trigger the system's normal confirmation dialog. */
+        if(ps_wait>0){
+            if(--ps_wait==0){sceIoRemove(DIR "/boot.return");note("PS launch not observed; native behavior retained");}
+            else if(known&&!strcmp(fg,SHELL)){stable=0;continue;}
+        }
+        if(ps_enabled&&known){
+            if(app(fg))ps_from_app=1;
+            if(ps_ready&&!strcmp(fg,SHELL)&&!ps_wait){
+                ps_reset();
+                if((b&(SCE_CTRL_SELECT|SCE_CTRL_START|SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))==0
+                   &&!exists(DIR "/boot.exit")&&!exists(DIR "/boot.disabled")&&exists("ux0:app/" TITLE "/eboot.bin")){
+                    mark(DIR "/boot.return");
+                    if(exists(DIR "/boot.return")){
+                        note(ps_from_app?"PS short press after app: requesting native launch":"PS short press at LiveArea: requesting launch");
+                        int pr=sceAppMgrLaunchAppByUri(0x20000,"psgm:play?titleid=" TITLE);
+                        if(pr<0){sceIoRemove(DIR "/boot.return");note("PS launch rejected");}
+                        else {ps_wait=40;note("PS launch submitted");}
+                    }else note("PS launch marker failed");
+                }
+                ps_from_app=0;stable=0;continue;
+            }
+        }
         if(!armed)continue;
         if(seen_orbis&&read_request(target)&&!request){request=1;request_age=0;note("launch intent");note(target);}
         if(request&&request_age<240)request_age++;

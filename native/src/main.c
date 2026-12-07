@@ -1386,7 +1386,7 @@ static void home_draw(void){
 #include "boot_manager.h"
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System"};
 static const int settings_icons[]={1,2,5,3,1,5};
-static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,6};return n[g];}
+static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,7};return n[g];}
 static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 #include "gallery.h"
@@ -1414,7 +1414,7 @@ static void settings_draw(void){
         else if(g==2){labels[0]="Moving background";values[0]=dynamic_theme?"On":"Off";labels[1]="Game backgrounds";values[1]=game_art?"On":"Off";}
         else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;}
         else if(g==4){for(int i=0;i<LANG_COUNT;i++){labels[i]=lang_names[i];values[i]=i==language?"✓":NULL;}}
-        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install auto-start plugin";values[4]=ob_installed()?"Installed":"Off";labels[5]="Uninstall auto-start plugin";}
+        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install auto-start plugin";values[4]=ob_installed()?"Installed":"Off";labels[5]="Uninstall auto-start plugin";labels[6]="PS button opens VitaOrbis (Beta)";values[6]=ob_ps_enabled()&&ob_installed()?"On":"Off";}
         setting_selection(x,base+sub_focus*43.f,w);
         for(int i=0;i<n;i++)setting_line(x,base+i*43.f,w,labels[i],values[i],-1);
     }
@@ -1644,7 +1644,7 @@ static void input(unsigned p){
             else if(g==2){if(settings_item==0)dynamic_theme=!dynamic_theme;else game_art=!game_art;save_theme();}
             else if(g==3){if(settings_item==0)music_toggle();else if(settings_item==2){sfx_enabled=!sfx_enabled;music_save();}else {int *v=settings_item==1?&music_volume:&sfx_volume;*v=*v>=100?0:*v+10;music_save();}}
             else if(g==4){language=settings_item;locale_save();}
-            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(settings_item==4)ob_change(1);else if(settings_item==5)ob_change(0);}
+            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(settings_item==4)ob_change(1);else if(settings_item==5)ob_change(0);else if(settings_item==6)ob_toggle_ps();}
         }return;
     }else if(zone==LIBRARY){
         if(cat_focus){
@@ -1712,8 +1712,16 @@ int main(void){
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
     unsigned frames=0,slow=0;last_flush=prev;
+    uint64_t next_plugin_check=0;
     while(running){
         uint64_t start=ticks(),elapsed=start-prev;prev=start;
+        if(start>=next_plugin_check){next_plugin_check=start+500000;
+            if(ob_take_return()){
+                if(egg_kind)egg_finish();
+                if(zone==VIDEO_VIEW){media_video_pending=-1;movie_close();}
+                move_zone(HOME);page_from=HOME;page_age=1.f;home_sync();log_event("plugin return: direct home");
+            }
+        }
         dt=fminf(.05f,fmaxf(.001f,elapsed/1000000.f));
         SceCtrlData pad;memset(&pad,0,sizeof pad);sceCtrlPeekBufferPositive(0,&pad,1);
         unsigned buttons=pad.buttons;
