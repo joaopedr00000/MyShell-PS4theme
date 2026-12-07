@@ -206,7 +206,10 @@ static float welcome_age;
 static int shared_intro_brand;
 #define INTRO_END 9.6f
 static int music_enabled=1, music_volume=100, sfx_enabled=1;
-static atomic_int sfx_event,sfx_on,sfx_level;
+static atomic_int sfx_event,sfx_on,sfx_level,login_sfx_event;
+static unsigned applied_ui_press;
+static uint64_t login_sfx_due;
+#define APP_FOOTER_DELAY 1.1f
 static int sfx_volume=80;
 #define FX_COUNT 11
 #define FX_NEGATIVE_DIALOG 11
@@ -261,12 +264,13 @@ static int music_worker(SceSize args,void *arg){
     (void)args;(void)arg;
     OggVorbis_File vf;
     int opened=0,track=0,port=-1,fade=0,rc=0;
-    int effect=0,pos=0;
+    int effect=0,pos=0,login_pos=-1;
     short pcm[2048] __attribute__((aligned(64)));
     atomic_store(&music_state,1);
     while(!atomic_load(&music_stop)){
         int wanted=atomic_load(&music_active);
         if(!wanted){
+            effect=0;login_pos=-1;atomic_store(&sfx_event,0);atomic_store(&login_sfx_event,0);
             if(port>=0){sceAudioOutReleasePort(port);port=-1;}
             sceKernelDelayThread(20000);continue;
         }
@@ -315,6 +319,8 @@ static int music_worker(SceSize args,void *arg){
          * decoder, asset or audio channel. Independent music and SFX toggles. */
         int event=atomic_exchange(&sfx_event,0);
         if(event){effect=event;pos=0;}
+        if(atomic_exchange(&login_sfx_event,0))login_pos=0;
+        if(track!=2||!atomic_load(&sfx_on))login_pos=-1;
         if(!atomic_load(&sfx_on))effect=0;
         for(int i=0;i<1024;i++){
             float gain=level*.01f*(fade<15360?fade++/15360.f:1.f);
@@ -333,8 +339,12 @@ static int music_worker(SceSize args,void *arg){
                 beep=(int)(env*env*3200.f*sinf(6.2831853f*740.f*t)*atomic_load(&sfx_level)*.01f);
                 if(++pos>=len)effect=0;
             }
+            if(login_pos>=0){
+                if(fx[5].pcm&&(size_t)login_pos<fx[5].frames){size_t rem=fx[5].frames-(size_t)login_pos;float env=fminf(1.f,fminf((login_pos+1)/96.f,rem/96.f));beep+=(int)(fx[5].pcm[login_pos++]*env*(atomic_load(&sfx_level)*.008f));}
+                else login_pos=-1;
+            }
             for(int ch=0;ch<2;ch++){
-                int v=(int)(pcm[2*i+ch]*gain*(effect?.78f:1.f))+beep;
+                int v=(int)(pcm[2*i+ch]*gain*((effect||login_pos>=0)?.78f:1.f))+beep;
                 pcm[2*i+ch]=(short)(v>32767?32767:v<-32768?-32768:v);
             }
         }
@@ -374,7 +384,7 @@ static void music_save(void){
     log_event("music enabled=%d volume=%d",music_enabled,music_volume);
 }
 static void music_toggle(void){music_enabled=!music_enabled;music_save();}
-static void cue(int type){if(sfx_enabled&&type>0&&type<=FX_COUNT)atomic_store(&sfx_event,type);}
+static void cue(int type){if(sfx_enabled&&type>0&&type<=FX_COUNT){if(type==5)atomic_store(&login_sfx_event,1);else atomic_store(&sfx_event,type);}}
 static int valid_id(const char *s) {
     if(strlen(s)!=9) return 0;
     for(int i=0;i<9;i++) if(!((s[i]>='A'&&s[i]<='Z')||(s[i]>='0'&&s[i]<='9'))) return 0;
@@ -862,9 +872,8 @@ static void update_layout(void){
     if(!af||selected!=app_footer_selected||zone!=app_footer_zone||touch_home_manual){
         app_footer_age=0;app_footer_selected=selected;app_footer_zone=zone;
     }else app_footer_age=fminf(10.f,app_footer_age+dt);
-    /* Walkthrough: focus 696.1s; first footer 699.1s; settled 699.3s.
-       On focus change 700.5s -> 700.6s, rapidly fade out. */
-    int af_show=af&&app_footer_age>=(af==1?2.9f:.18f);
+    /* Revised delay from new reference/tester; preserve previous slide/fade. */
+    int af_show=af&&app_footer_age>=(af==1?APP_FOOTER_DELAY:.18f);
     if(af_show)app_footer_kind=af;
     app_footer_mix=fmaxf(0,fminf(1,app_footer_mix+(af_show?dt/.24f:-dt/.13f)));
     if(zone!=HOME&&zone!=DETAILS){app_footer_mix=0;app_footer_age=0;}
@@ -1932,6 +1941,7 @@ static void favorite(int ix){
 static int clamp(int x,int n){return x<0?0:x>n?n:x;}
 static void input(unsigned p){
     if(!p||launch_pending>=0||folder_ime)return;
+    applied_ui_press|=p;
     if(ref_notice||ref_page){ref_input(p);return;}
     if(home_zone(zone)&&!folder_mode&&!option_open&&(p&SCE_CTRL_SELECT)){ref_open(200);return;}
     if(zone==SOCIAL_PAGE&&ref_social_input(p))return;
@@ -2086,6 +2096,7 @@ int main(void){
         if(start>=next_plugin_check){next_plugin_check=start+500000;
             if(ob_take_return()){
                 if(egg_kind)egg_finish();
+                login_sfx_due=0;
                 folder_mode=0;ref_page=ref_notice=0;if(folder_ime)sceImeDialogAbort();
                 if(zone==VIDEO_VIEW){media_video_pending=-1;movie_close();}
                 home_pos=1;news_build();move_zone(HOME);page_from=HOME;page_age=1.f;home_sync();avatar_resume();log_event("plugin return: direct home profile=%d",profile);
@@ -2104,24 +2115,43 @@ int main(void){
         last=buttons;
         int osi=settings_item,oss=social_item,oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume,oo=option_open,oop=option_pos;
         int browser_was_open=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice;
+        int old_ref=ref_page,old_notice=ref_notice,old_ref_cursor=ref_cursor,old_ref_tab=ref_social_tab,old_rail=ref_social_rail;
+        int old_folder=folder_mode,old_folder_cursor=folder_cursor,old_sort=sort_open,old_sort_choice=sort_choice,old_power=power_pos,old_system=system_pos,old_store=store_filter,old_store_focus=store_focus,old_launch=launch_pending;
+        applied_ui_press=0;
         int egg_before=egg_kind;
         if(folder_ime){touch_reset();press=0;}else if(egg_kind){touch_reset();if(press&SCE_CTRL_CIRCLE)egg_finish();}else if(touch_update(press)){press=0;}else input(press);
         int browser_error_opened=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice&&!browser_was_open;
         if(os!=selected||of!=function||op!=profile||ol!=lib_pos||oc!=cat)focus_age=0;
         if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.85f);}
         else launch_mix=fmaxf(0,launch_mix-dt/.22f);
-        if(egg_kind||egg_before){/* suppress ordinary UI cues during the sequence */}
-        else if(browser_error_opened){cue(FX_NEGATIVE_DIALOG);log_event("sfx browser negative dialog cue=%d asset=%d",FX_NEGATIVE_DIALOG,fx[FX_NEGATIVE_DIALOG].pcm!=NULL);}
-        else if(press&SCE_CTRL_CIRCLE){if(oz!=HOME||oo)cue(oz!=zone?7:3);}
-        else if(press&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE)){
-            /* PS4 reference: Src20 Log Login is the welcome-to-user-picker cue,
-               not the cue for confirming the selected profile. */
-            if(oz==WELCOME&&zone==LOGIN){cue(5);log_event("sfx welcome_to_profile cue=5");}
-            else if(oz==LOGIN&&zone==HOME)cue(2);
-            else if(oz==POWER_MENU&&zone==LOGIN)cue(10);
-            else cue(oz!=zone?6:2);
+        /* Sound is bound to the applied action and actual state transition,
+           not raw pad input (touch invokes the same input function). */
+        unsigned action=applied_ui_press;
+        int changed=oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||osi!=settings_item||oss!=social_item||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume||oo!=option_open||oop!=option_pos||old_ref!=ref_page||old_ref_cursor!=ref_cursor||old_ref_tab!=ref_social_tab||old_rail!=ref_social_rail||old_folder!=folder_mode||old_folder_cursor!=folder_cursor||old_sort!=sort_open||old_sort_choice!=sort_choice||old_power!=power_pos||old_system!=system_pos||old_store!=store_filter||old_store_focus!=store_focus||old_launch!=launch_pending;
+        if(egg_kind||egg_before){login_sfx_due=0;}
+        else if(browser_error_opened||(!old_notice&&ref_notice)){cue(FX_NEGATIVE_DIALOG);}
+        else if(oz==WELCOME&&zone==LOGIN){cue(2);login_sfx_due=0;log_event("sfx profile picker confirm cue=2");}
+        else if(oz==LOGIN&&zone==HOME){
+            cue(2);login_sfx_due=start+900000ULL;
+            log_event("sfx profile accepted; login cue=5 scheduled after home presentation");
         }
-        else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||osi!=settings_item||oss!=social_item||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume||oo!=option_open||oop!=option_pos)cue(oz==LOGIN?4:(oz==SETTINGS||oz==SETTINGS_SUB)?8:1);
+        else if(oz==POWER_MENU&&zone==LOGIN){cue(10);login_sfx_due=0;}
+        else if((!oo&&option_open)||(!old_sort&&sort_open)){cue(8);}
+        else if((action&SCE_CTRL_CIRCLE)&& (changed||old_notice!=ref_notice)){cue(3);}
+        else if((oo&&!option_open&&(action&SCE_CTRL_START))||(old_notice&&!ref_notice)){cue(3);}
+        else if(action&(SCE_CTRL_CROSS|SCE_CTRL_START|SCE_CTRL_TRIANGLE)){
+            if(changed||oz==SETTINGS_SUB||oz==GALLERY||oz==PHOTO_VIEW||oz==VIDEO_VIEW||oz==SYSTEM_PAGE||old_folder){
+                cue(2);
+            }
+        }
+        else if(changed){
+            /* The new reference matches the same cursor cue in login and home. */
+            cue(1);
+        }
+        if(login_sfx_due){
+            if(zone==WELCOME||zone==LOGIN||launch_pending>=0||egg_kind){login_sfx_due=0;}
+            else if(start>=login_sfx_due){cue(5);login_sfx_due=0;log_event("sfx login cue=5 home visible");}
+        }
         if(!running)break;
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
         avatar_poll();social_poll();meta_poll();trophy_art_poll();gallery_poll();offline_poll();egg_tick();update_layout();prepare_art();
