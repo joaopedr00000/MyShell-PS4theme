@@ -88,6 +88,16 @@ enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME, POWER_MENU, 
 enum {SYS_LIBRARY, SYS_GALLERY, SYS_STORE, SYS_NEWS, SYS_BROWSER, SYS_MEDIA, SYS_PLAYROOM};
 static int system_page,system_pos,media_mode,store_filter,store_focus,store_count,store_items[MAX_APPS];
 static int news_scroll;
+static int ref_page,ref_cursor,ref_notice,ref_social_tab,ref_social_rail=1;
+static float ref_page_mix;
+static void ref_draw(void);
+static void ref_unavailable(void){ref_notice=1;}
+static void ref_input(unsigned p);
+static void ref_open(int page);
+static int ref_social_input(unsigned p);
+static int ref_social_draw(void);
+static int ref_touch(float x,float y);
+static void ref_social_reset(void){ref_social_tab=0;ref_social_rail=1;}
 #define FOLDER_MAX 32
 #define FOLDER_BASE 7
 static struct {char name[64];int n;char ids[MAX_APPS][10];} folders[FOLDER_MAX];
@@ -1520,21 +1530,16 @@ static void home_draw(void){
 #include "boot_manager.h"
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System"};
 /* Keep settings_group indices unchanged; presentation order is independent. */
-#define SETTINGS_MENU_N 8
-static const int settings_map[SETTINGS_MENU_N]={6,1,7,2,3,4,5,0};
+#define SETTINGS_MENU_N 23
+static const int settings_map[SETTINGS_MENU_N]={100,0,101,6,116,7,102,103,104,105,106,117,119,107,108,109,110,111,112,4,113,120,114};
 static int settings_social_return;
-static const char *settings_menu_names[SETTINGS_MENU_N]={"Profile","Network","Notifications","Themes","Sound and Screen","Language","System","Health and safety"};
+static const char *settings_menu_names[SETTINGS_MENU_N]={"User\x27s Guide","Data Handling/Health & Safety","Accessibility","PlayStation Network/Account Management","Network","Notifications","Users","Parental Controls","Application Saved Data Management","System Storage Management","System Software Update","Sound and Screen","Themes","Sharing and Broadcasts","PlayStation App Connection Settings","Remote Play Connection Settings","Video Playback Settings","Devices","Date and Time","Language","Power Save Settings","System","Initialization"};
 static void settings_menu_icon(int i,float x,float y){
-    if(i==0){if(profile==1&&avatar_tex)fit_art(avatar_tex,x-2,y-2,30,30,1);else glyph(I_USER,x,y,26,WHITE);return;}
-    if(i==2){ui_icon(1,x,y,26);return;}
-    if(i==6){ui_icon(5,x,y,26);return;}
-    if(i==7){glyph(I_INFO,x,y,26,WHITE);return;}
-    Glyph g={.x=x,.y=y+ui_y,.k=26.f/24,.color=opacity(WHITE)};
-    if(i==1||i==5){arc(&g,12,12,10,0,6.2831853f,32);for(int k=-1;k<=1;k++)stroke(&g,3,12+k*5,21,12+k*5);stroke(&g,12,2,12,22);arc(&g,12,12,5,0,6.2831853f,24);}
-    else if(i==3){rect_g(&g,2,4,20,15);float p[]={3,15,8,10,12,14,18,8,22,11};poly(&g,p,5,0);}
-    else if(i==4){float p[]={3,9,8,9,14,4,14,20,8,15,3,15};poly(&g,p,6,1);arc(&g,13,12,6,-.9f,.9f,12);arc(&g,13,12,9,-.9f,.9f,12);}
-    if(g.n){vita2d_color_vertex *v=vita2d_pool_memalign(g.n*sizeof(*v),sizeof(float));if(v){memcpy(v,g.v,g.n*sizeof(*v));vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,v,g.n);}}
+    static const int icons[]={1,1,5,2,17,1,2,5,8,8,5,3,14,3,17,18,18,19,1,1,6,5,5};
+    if(i==3&&profile==1&&avatar_tex)fit_art(avatar_tex,x-2,y-2,30,30,1);
+    else ui_icon(icons[i],x,y,26);
 }
+static float settings_list_scroll;
 static void settings_ref_footer(void){
     box(0,480,960,1,C(157,203,255,66));
     ref_button(RB_CROSS,48,487,17,17);text(67,500,.76f,WHITE,"Enter");
@@ -1557,10 +1562,13 @@ static void settings_draw(void){
     text(48,51,1.42f,WHITE,zone==SETTINGS?"Settings":settings_groups[settings_group]);box(0,62,960,1,C(157,203,255,66));settings_ref_footer();
     float x=140,base=80,w=679;
     if(zone==SETTINGS){
-        float sy=base+settings_focus*43.f;
+        float target=fmaxf(0,fminf((SETTINGS_MENU_N-8)*43.f,(setting-7)*43.f));
+        settings_list_scroll+=(target-settings_list_scroll)*(1-expf(-18.f*dt));
+        float sy=base+settings_focus*43.f-settings_list_scroll;
         vita2d_set_clip_rectangle(137,77,830,466);vita2d_enable_clipping();
-        for(int i=0;i<SETTINGS_MENU_N;i++){float y=base+i*43.f;settings_menu_icon(i,x+9,y+7);text(x+47,y+28,.90f,WHITE,settings_menu_names[i]);box(x+43,y+42,w-43,1,C(150,199,255,70));}
+        for(int i=0;i<SETTINGS_MENU_N;i++){float y=base+i*43.f-settings_list_scroll;if(y+43<77||y>466)continue;settings_menu_icon(i,x+9,y+7);text(x+47,y+28,.90f,WHITE,settings_menu_names[i]);box(x+43,y+42,w-43,1,C(150,199,255,70));}
         box(x,sy,w,42,C(42,112,207,18));outline(x,sy,w,42);vita2d_disable_clipping();
+        box(829,80,1,385,C(149,195,248,90));box(829,80+settings_list_scroll/((SETTINGS_MENU_N-8)*43.f)*(385-385*8.f/SETTINGS_MENU_N),2,385*8.f/SETTINGS_MENU_N,LIGHT);
 
     }else{
         int g=settings_group,n=settings_rows(g);x+=28.f*(1-smooth01(settings_age));
@@ -1578,6 +1586,7 @@ static void settings_draw(void){
 }
 #include "native_social.h"
 static void social_draw(void){
+    if(ref_social_draw())return;
     const char *titles[]={"Notifications","Friends","Messages","Profile","Trophies","PlayStation Plus","Communities","Events","Party"};
     page_title(titles[social_page]);page_footer();
     if(social_page==3){
@@ -1792,7 +1801,7 @@ static void move_zone(int z){
     if(z==LIBRARY&&zone!=LIBRARY)library_parent=zone==FUNCTIONS?FUNCTIONS:HOME;
     if(z==HOME&&zone==LOGIN){home_pos=1;news_scroll=0;footer_age=0;footer_mix=0;news_build();}
     if(z==SETTINGS_SUB){settings_item=0;sub_focus=0;settings_age=0;}
-    if(z==SETTINGS&&zone!=SETTINGS_SUB&&zone!=SOCIAL_PAGE){setting=0;settings_focus=0;}
+    if(z==SETTINGS&&zone!=SETTINGS_SUB&&zone!=SOCIAL_PAGE){setting=0;settings_focus=0;settings_list_scroll=0;}
     if(z!=SOCIAL_PAGE&&z!=SETTINGS)settings_social_return=0;
     if(z!=HOME&&folder_inline())folder_mode=0;
     if(z==HOME||z==FUNCTIONS)home_sync();
@@ -1833,6 +1842,9 @@ static void favorite(int ix){
 static int clamp(int x,int n){return x<0?0:x>n?n:x;}
 static void input(unsigned p){
     if(!p||launch_pending>=0||folder_ime)return;
+    if(ref_notice||ref_page){ref_input(p);return;}
+    if(home_zone(zone)&&!folder_mode&&!option_open&&(p&SCE_CTRL_SELECT)){ref_open(200);return;}
+    if(zone==SOCIAL_PAGE&&ref_social_input(p))return;
     if(folder_mode){folder_input(p);return;}
     if(zone==GALLERY||zone==PHOTO_VIEW||zone==VIDEO_VIEW){gallery_input(p);return;}
     if(zone==SYSTEM_PAGE){
@@ -1888,9 +1900,9 @@ static void input(unsigned p){
         }else {int n=native_rows();if(n){if(p&SCE_CTRL_UP)social_item=clamp(social_item-1,n-1);if(p&SCE_CTRL_DOWN)social_item=clamp(social_item+1,n-1);}if(social_page==6&&(p&SCE_CTRL_CROSS))community_notice=1;}return;
     }
     if(zone==SETTINGS){
-        if(p&SCE_CTRL_UP)setting=clamp(setting-1,5);
+        if(p&SCE_CTRL_UP)setting=clamp(setting-1,SETTINGS_MENU_N-1);
         if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,SETTINGS_MENU_N-1);
-        if(p&SCE_CTRL_CROSS){int g=settings_map[setting];if(g==6||g==7){settings_social_return=1;social_page=g==6?3:0;social_item=0;if(g==7)native_read_notices();move_zone(SOCIAL_PAGE);}else{settings_group=g;move_zone(SETTINGS_SUB);}}return;
+        if(p&SCE_CTRL_CROSS){int g=settings_map[setting];if(g>=100){ref_open(g);return;}if(g==6||g==7){settings_social_return=1;social_page=g==6?3:0;social_item=0;ref_social_reset();if(g==7)native_read_notices();move_zone(SOCIAL_PAGE);}else{settings_group=g;move_zone(SETTINGS_SUB);}}return;
     }
     if(zone==SETTINGS_SUB){
         int g=settings_group;
@@ -1932,7 +1944,7 @@ static void input(unsigned p){
         if(p&SCE_CTRL_DOWN)move_zone(HOME);
         if(p&SCE_CTRL_CROSS){
             int page=function_pages[function];
-            if(page>=0){social_page=page;social_item=0;community_notice=0;if(page==0)native_read_notices();if(page==4)native_read_trophies();move_zone(SOCIAL_PAGE);return;}
+            if(page>=0){social_page=page;social_item=0;community_notice=0;ref_social_reset();if(page==0)native_read_notices();if(page==4)native_read_trophies();move_zone(SOCIAL_PAGE);return;}
             if(function==9)move_zone(SETTINGS);
             if(function==10)move_zone(POWER_MENU);
         }
@@ -1954,6 +1966,7 @@ static void input(unsigned p){
     }
 }
 #include "folders.h"
+#include "walkthrough_ui.h"
 #include "touch_ui.h"
 int main(void){
     sceIoMkdir(DATA,0777);sceIoMkdir(DATA "/covers",0777);sceIoMkdir(DATA "/backgrounds",0777);
@@ -1982,7 +1995,7 @@ int main(void){
         if(start>=next_plugin_check){next_plugin_check=start+500000;
             if(ob_take_return()){
                 if(egg_kind)egg_finish();
-                folder_mode=0;if(folder_ime)sceImeDialogAbort();
+                folder_mode=0;ref_page=ref_notice=0;if(folder_ime)sceImeDialogAbort();
                 if(zone==VIDEO_VIEW){media_video_pending=-1;movie_close();}
                 home_pos=1;news_build();move_zone(HOME);page_from=HOME;page_age=1.f;home_sync();avatar_resume();log_event("plugin return: direct home profile=%d",profile);
             }
@@ -2004,7 +2017,7 @@ int main(void){
         if(folder_ime){touch_reset();press=0;}else if(egg_kind){touch_reset();if(press&SCE_CTRL_CIRCLE)egg_finish();}else if(touch_update(press)){press=0;}else input(press);
         int browser_error_opened=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice&&!browser_was_open;
         if(os!=selected||of!=function||op!=profile||ol!=lib_pos||oc!=cat)focus_age=0;
-        if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.55f);}
+        if(launch_pending>=0){launch_mix=fminf(1.f,launch_mix+dt/.85f);}
         else launch_mix=fmaxf(0,launch_mix-dt/.22f);
         if(egg_kind||egg_before){/* suppress ordinary UI cues during the sequence */}
         else if(browser_error_opened){cue(FX_NEGATIVE_DIALOG);log_event("sfx browser negative dialog cue=%d asset=%d",FX_NEGATIVE_DIALOG,fx[FX_NEGATIVE_DIALOG].pcm!=NULL);}
@@ -2043,16 +2056,15 @@ int main(void){
         ui_alpha=1.f;ui_y=0;
         if(shared_intro_brand)brand_draw(1.f);
         shared_intro_brand=0;
-        draw_home_footer();draw_options();folder_draw();
-        if(launch_mix>0){
-            float p=smooth01(launch_mix),fade=smooth01(fmaxf(0,(launch_mix-.68f)/.32f));
-            box(0,0,960,544,C(3,24,91,(int)(230*p)));
-            if(launch_pending>=0&&launch_pending<count){
-                float sz=112+106*p,x=480-sz/2,y=245-sz/2;
-                float a=ui_alpha;ui_alpha=(1-fade)*p;tile(launch_pending,x,y,sz,0);
-                centered(480,y+sz+40,.93f,WHITE,apps[launch_pending].name);ui_alpha=a;
-            }
-            box(0,0,960,544,C(0,0,0,(int)(255*fade)));
+        draw_home_footer();draw_options();folder_draw();ref_draw();
+        if(launch_mix>0&&launch_pending>=0&&launch_pending<count){
+            /* Walkthrough 13:32: dissolve home into a native title splash. */
+            float p=smooth01(fminf(1.f,launch_mix/.72f)),a=ui_alpha;
+            box(0,0,960,544,C(0,0,0,(int)(255*p)));
+            ui_alpha=p;int bg=bg_find(launch_pending);
+            if(bg>=0&&backgrounds[bg].tex)fit_art(backgrounds[bg].tex,0,0,960,544,1);
+            else centered(480,282,1.25f,WHITE,apps[launch_pending].name);
+            ui_alpha=a;
         }
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}
         if(status_frames>0){status_frames--;if(zone!=LOGIN&&zone!=WELCOME){box(65,454,830,34,C(4,26,72,185));text(77,478,.76,LIGHT,status);}}

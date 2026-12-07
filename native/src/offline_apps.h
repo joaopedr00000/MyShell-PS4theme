@@ -123,7 +123,7 @@ static void offline_input(unsigned p){
             if(p&SCE_CTRL_LEFT)store_focus=2;
             if(p&SCE_CTRL_RIGHT)store_focus=3;
             if(p&SCE_CTRL_DOWN){store_focus=0;return;}
-            if((p&SCE_CTRL_CROSS)&&store_focus==2){if(!egg_try(2,0)){snprintf(status,sizeof status,"Search unavailable offline");cue(FX_NEGATIVE_DIALOG);}}
+            if((p&SCE_CTRL_CROSS)&&store_focus==3){ref_unavailable();return;}if((p&SCE_CTRL_CROSS)&&store_focus==2){if(!egg_try(2,0)){ref_unavailable();cue(FX_NEGATIVE_DIALOG);}}
             return;
         }
         if(!store_focus){
@@ -131,7 +131,7 @@ static void offline_input(unsigned p){
             if(p&SCE_CTRL_UP){if(store_filter==0){store_focus=2;return;}store_filter--;}
             if((p&SCE_CTRL_DOWN)&&store_filter<STORE_TABS-1)store_filter++;
             if(old!=store_filter)store_rebuild();
-            if(store_count&&(p&(SCE_CTRL_RIGHT|SCE_CTRL_CROSS)))store_focus=1;
+            if(store_count&&(p&(SCE_CTRL_RIGHT|SCE_CTRL_CROSS)))store_focus=1;else if(p&SCE_CTRL_CROSS)ref_unavailable();
         }else{
             if(p&SCE_CTRL_LEFT){if(system_pos%4==0){store_focus=0;return;}system_pos--;}
             if((p&SCE_CTRL_RIGHT)&&system_pos+1<store_count)system_pos++;

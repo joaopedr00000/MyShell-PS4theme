@@ -12,6 +12,7 @@ static void touch_home_set(float f){
 }
 static void touch_func(int i){function=clamp(i,FUNC_COUNT-1);if(zone!=FUNCTIONS)move_zone(FUNCTIONS);input(SCE_CTRL_CROSS);}
 static void touch_tap(float x,float y,int held){
+    if(ref_touch(x,y))return;
     if(launch_pending>=0)return;
     if(folder_mode){if(!held)folder_touch(x,y);return;}
     if(held&&zone!=HOME&&zone!=LIBRARY)return;
@@ -57,7 +58,7 @@ static void touch_tap(float x,float y,int held){
     }
     if(zone==SETTINGS||zone==SETTINGS_SUB){
         int n=zone==SETTINGS?SETTINGS_MENU_N:settings_rows(settings_group);
-        for(int i=0;i<n;i++)if(hit(x,y,140,80+i*43,679,43)){
+        for(int i=0;i<n;i++)if(hit(x,y,140,80+i*43-(zone==SETTINGS?settings_list_scroll:0),679,43)&&y>=77&&y<466){
             if(zone==SETTINGS){setting=i;input(SCE_CTRL_CROSS);}
             else {int same=settings_item==i;settings_item=i;
                 if(settings_group!=5||i<4||same)input(SCE_CTRL_CROSS);
@@ -93,6 +94,7 @@ static void touch_tap(float x,float y,int held){
     }
 }
 static int touch_mode(float x,float y,int axis){
+    if(ref_page||ref_notice)return TD_NONE;
     if(folder_inline()&&x>=24&&axis==1)return TD_HOME_FOLDER;
     if(folder_mode||option_open||sort_open||x<24)return TD_NONE;
     if(zone==HOME){if(axis==1&&y>=64&&y<465)return TD_HOME;return TD_NONE;}
