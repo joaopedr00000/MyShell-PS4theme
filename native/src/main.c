@@ -1236,9 +1236,7 @@ static void social_shutdown(void){
     atomic_store(&social_stop,1);
     if(social_thread>=0){sceKernelWaitThreadEnd(social_thread,NULL,NULL);sceKernelDeleteThread(social_thread);social_thread=-1;}
 }
-#include "library_sort_ref.h"
 static void ui_load(void){
-    library_sort_load();
     store_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/store_tile.png");
     news_tile_tex=vita2d_load_PNG_file("app0:/ui/icons/news_tile.png");
     if(store_tile_tex)vita2d_texture_set_filters(store_tile_tex,SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
@@ -1251,7 +1249,7 @@ static void ui_load(void){
     }
     log_event("ui textures=%d/20",loaded);
 }
-static void ui_free(void){if(library_sort_tex)vita2d_free_texture(library_sort_tex);if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
+static void ui_free(void){if(store_tile_tex)vita2d_free_texture(store_tile_tex);if(news_tile_tex)vita2d_free_texture(news_tile_tex);for(int i=0;i<4;i++)if(loading_tex[i])vita2d_free_texture(loading_tex[i]);for(int i=0;i<20;i++)if(ui_tex[i])vita2d_free_texture(ui_tex[i]);}
 static void ui_icon(int id,float x,float y,float size){
     if(ui_tex[id])fit_art(ui_tex[id],x,y,size,size,0);
     else {const char *fallback[]={"+","i","Friends","Msg","Trophy","Settings","Power","","Library","Communities","Events","Party","L","R","Gallery","Store","What’s New","WWW","Media","Playroom"};if(id!=7)centered(x+size/2,y+size*.75f,.62f,WHITE,fallback[id]);}
@@ -1589,8 +1587,8 @@ static void list_draw(void){
         float collapse=smooth01(lib_collapse),gx=295.f-151.f*collapse;
         float step=(890.f-gx+4.f)/3.f,cw=step-4.f,ih=cw*.49f,rstep=ih+4.f;
         float a=ui_alpha;ui_alpha=a*(1.f-collapse);
-        text(79,150,.75f,LIGHT,"This PS Vita");box(78,157,153,1,C(143,190,245,100));
-        if(cat_focus&&cat<3){float yy=162+lib_rail_focus*42;outline(69,yy,172,42);}
+        text(79,150,.75f,LIGHT,"This PS Vita");
+        if(cat_focus&&cat<3&&!sort_open){float yy=roundf(162+lib_rail_focus*42);outline(69,yy,172,42);}
         int counts[3]={count,0,0};for(int i=0;i<count;i++){if(apps[i].kind==GAMES)counts[1]++;else counts[2]++;}
         for(int i=0;i<3;i++){float y=162+i*42;char num[16];snprintf(num,sizeof num,"%d",counts[i]);text(112,y+28,.77f,WHITE,cats[i]);text(231-vita2d_pgf_text_width(font,.68f,num),y+28,.68f,WHITE,num);}
         ui_alpha=a;
@@ -1599,15 +1597,26 @@ static void list_draw(void){
         for(int i=0;i<3;i++){float y=162+i*42;float sz=i==cat?31:23;library_symbol(i,91-sz/2,y+21-sz/2,sz,i==cat?WHITE:LIGHT);}
         const char *sortlabel=tr(sort_names[lib_sort]);
         /* Native reference chrome; dynamic localized label and sort action. */
-        if(library_sort_tex){
-            fit_art(library_sort_tex,520,73,370,33,0);
-            if(cat_focus){box(521,75,18,11,C(5,22,105,255));}
-        }else{
-            box(520,74,369,32,C(0,13,75,160));unsigned edge=C(156,200,250,180);
-            box(520,74,369,1,edge);box(520,105,369,1,edge);box(520,75,1,30,edge);box(888,75,1,30,edge);
-            glyph(I_DOWN,868,83,12,LIGHT);
+        /* 09:01.5: category focus has NO tab and label x=530.
+           09:04.3: grid focus has the shortcut tab and label x=549.
+           Use live translucent chrome so animated waves remain visible.
+           Never cover a baked-in tab with a solid blue rectangle. */
+        unsigned edge=C(156,200,250,180);
+        box(520,74,370,32,C(0,8,68,150));
+        box(520,74,370,1,edge);box(520,105,370,1,edge);
+        box(520,75,1,30,edge);box(889,75,1,30,edge);
+        if(!cat_focus){
+            box(521,75,17,10,C(0,13,56,210));
+            box(521,85,18,1,edge);box(538,75,1,10,edge);
+            /* 1 px stroke at native 960x544. */
+            unsigned tri=C(75,222,193,255);
+            box(529,76,2,1,tri);box(528,77,1,1,tri);box(531,77,1,1,tri);
+            box(527,78,1,1,tri);box(532,78,1,1,tri);
+            box(526,79,1,1,tri);box(533,79,1,1,tri);
+            box(526,80,8,1,tri);
         }
-        text(549,95,.70f,WHITE,sortlabel);
+        text(cat_focus?530:549,95,.70f,WHITE,sortlabel);
+        for(int i=0;i<6;i++){box(868+i,87+i,1,1,LIGHT);box(879-i,87+i,1,1,LIGHT);}
         float y0=125.f,scrolled=lib_scroll/LIB_STEP*rstep;
         /* Keep the focused card fully inside the clip even while the rail
            animates and the logical selection changes faster than scroll. */
@@ -1620,9 +1629,10 @@ static void list_draw(void){
         int first=(int)floorf(scrolled/rstep);if(first<0)first=0;
         for(int i=first*LIB_COLS;i<lib_count&&i<(first+LIB_ROWS+2)*LIB_COLS;i++){
             int ix=lib_items[i],col=i%LIB_COLS,row=i/LIB_COLS;
-            float x=gx+col*step,y=y0+row*rstep-scrolled;
-            box(x,y,cw,ih,C(12,92,204,128));
-            vita2d_texture *t=icon_for(ix);if(t)fit_art(t,x,y,ih,ih,1);
+            float x=roundf(gx+col*step),y=roundf(y0+row*rstep-scrolled);
+            float w=roundf(cw),h=roundf(ih);
+            box(x,y,w,h,C(12,92,204,128));
+            vita2d_texture *t=icon_for(ix);if(t)fit_art(t,x,y,h,h,1);
             else glyph(apps[ix].kind==GAMES?I_GAME:I_APP,x+ih*.26f,y+ih*.25f,ih*.48f,LIGHT);
             /* Wrap names into the adjacent text panel rather than truncating after one line. */
             const char *p=apps[ix].name;float width=cw-ih-9,fs=.75f+collapse*.07f;
@@ -1633,7 +1643,14 @@ static void list_draw(void){
                 text(x+ih+4,y+15+line*16,fs,WHITE,buf);p+=n;while(*p==' ')p++;
             }
         }
-        if(!cat_focus&&lib_count)outline(gx+(lib_pos%LIB_COLS)*step,y0+(lib_pos/LIB_COLS)*rstep-scrolled,cw,ih);
+        if(!cat_focus&&lib_count&&!sort_open){
+            float x=roundf(gx+(lib_pos%LIB_COLS)*step);
+            float y=roundf(y0+(lib_pos/LIB_COLS)*rstep-scrolled);
+            float w=roundf(cw),h=roundf(ih);
+            /* Border lies INSIDE its card, not over the adjacent tile. */
+            box(x,y,w,2,WHITE);box(x,y+h-2,w,2,WHITE);
+            box(x,y+2,2,h-4,WHITE);box(x+w-2,y+2,2,h-4,WHITE);
+        }
         vita2d_disable_clipping();
         if(lib_count>LIB_COLS*3){float rows=(lib_count+LIB_COLS-1)/LIB_COLS;float visible=fminf(rows,(544-y0)/rstep);float thumb=(544-y0)*visible/rows;
             box(900,y0,1,544-y0,C(190,220,255,55));box(900,y0+fminf((544-y0)-thumb,scrolled/rstep/rows*(544-y0)),1,thumb,C(220,240,255,190));}
