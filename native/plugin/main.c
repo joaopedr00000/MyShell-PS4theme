@@ -32,7 +32,7 @@ static int loop(SceSize n,void *arg){
     while(!stop){
         sceKernelDelayThread(250000);unsigned b=held();
         if(exists(DIR "/boot.disabled")||session_off)continue;
-        if(take_request(target)){armed=request=1;observed=age=stable=0;tracked_pid=-1;char msg[80];snprintf(msg,sizeof msg,"launch intent %s",target);note(msg);}
+        if(take_request(target)){armed=request=1;observed=age=stable=0;tracked_pid=-1;note("launch intent:");note(target);}
         SceInt32 ids[32]={0};if(sceAppMgrGetRunningAppIdListForShell(ids,32)<0){stable=0;continue;}
         int orbis=0,busy=0,shell=0,unknown=0,any=0;char candidate[16]={0};SceUID cp=-1;
         for(int j=0;j<32;j++){
@@ -50,7 +50,7 @@ static int loop(SceSize n,void *arg){
         }
         if(waiting){if(orbis){waiting=0;seen=armed=1;stable=0;note("launcher observed");}else if(++wait_ticks>=40){waiting=armed=0;sceIoRemove(DIR "/boot.return");note("launch not confirmed; stopped");}continue;}
         if(request&&age<241)age++;
-        if(busy){if(armed&&(request||seen)){if(!observed||tracked_pid!=cp){char msg[80];snprintf(msg,sizeof msg,"tracked app %s pid=%d",candidate,(int)cp);note(msg);}observed=1;tracked_pid=cp;memcpy(tracked,candidate,16);}stable=0;continue;}
+        if(busy){if(armed&&(request||seen)){if(!observed||tracked_pid!=cp){note("tracked app:");note(candidate);}observed=1;tracked_pid=cp;memcpy(tracked,candidate,16);}stable=0;continue;}
         if(orbis){seen=armed=1;stable=0;continue;}
         if(!armed||unknown){stable=0;continue;}
         if(tracked_pid>0&&alive(tracked_pid,tracked)){stable=0;continue;}
