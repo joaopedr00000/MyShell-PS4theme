@@ -80,12 +80,12 @@ static void log_event(const char *fmt,...){
 static void flush_log(void){if(log_file)fflush(log_file);}
 static App apps[MAX_APPS];
 static int count, selected, function=1, profile=1, running=1;
-static int home_items[MAX_APPS+6],home_count,home_pos,home_limit=1,option_library,option_app=-1,info_parent=1,info_scroll;
+static int home_items[MAX_APPS+8],home_count,home_pos,home_limit=1,option_library,option_app=-1,info_parent=1,info_scroll;
 static void classify_catalog(void);
 static void gallery_enter(void);
 static void move_zone(int z);
 enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME, POWER_MENU, SAFETY_MENU, SETTINGS_SUB, SOCIAL_PAGE, INFO_PAGE, GALLERY, PHOTO_VIEW, VIDEO_VIEW, SYSTEM_PAGE };
-enum {SYS_LIBRARY, SYS_GALLERY, SYS_STORE, SYS_NEWS, SYS_BROWSER, SYS_MEDIA, SYS_PLAYROOM};
+enum {SYS_LIBRARY, SYS_GALLERY, SYS_STORE, SYS_NEWS, SYS_BROWSER, SYS_MEDIA, SYS_PLAYROOM,SYS_TV,SYS_NOW,SYS_CREATE_FOLDER};
 static int system_page,system_pos,media_mode,store_filter,store_focus,store_count,store_items[MAX_APPS];
 static int news_scroll;
 static int ref_page,ref_cursor,ref_notice,ref_social_tab,ref_social_rail=1;
@@ -99,7 +99,7 @@ static int ref_social_draw(void);
 static int ref_touch(float x,float y);
 static void ref_social_reset(void){ref_social_tab=0;ref_social_rail=1;}
 #define FOLDER_MAX 32
-#define FOLDER_BASE 7
+#define FOLDER_BASE 10
 static struct {char name[64];int n;char ids[MAX_APPS][10];} folders[FOLDER_MAX];
 static int folder_n,folder_mode,folder_current,folder_cursor,folder_origin,folder_seed=-1,folder_ime,folder_draft[MAX_APPS];
 static char folder_name[64];
@@ -221,7 +221,7 @@ static unsigned opacity(unsigned c){return (c&0x00ffffffu)|((unsigned)(((c>>24)&
 static int home_zone(int z){return z==HOME||z==DETAILS||z==FUNCTIONS;}
 static int dynamic_theme=1, game_art=1;
 static float scene_time=0,theme_mix=0,scroll_motion=0;
-static float tile_scale[MAX_APPS+7],tile_x[MAX_APPS+7],tile_size[MAX_APPS+7];
+static float tile_scale[MAX_APPS+9],tile_x[MAX_APPS+9],tile_size[MAX_APPS+9];
 static unsigned art_loads,art_hits,art_misses,bg_loads;
 static uint64_t art_us,art_max_us;
 static char last_status[160];
@@ -448,6 +448,7 @@ static void home_rebuild(void){
     home_items[0]=count+SYS_STORE;home_items[1]=count+SYS_NEWS;home_count+=2;
     home_items[home_count++]=count+SYS_GALLERY;home_items[home_count++]=count+SYS_BROWSER;
     home_items[home_count++]=count+SYS_MEDIA;home_items[home_count++]=count+SYS_PLAYROOM;
+    home_items[home_count++]=count+SYS_TV;home_items[home_count++]=count+SYS_NOW;
     home_pos=1;for(int i=0;i<home_count;i++)if(home_items[i]==keep){home_pos=i;break;}
     if(keep==count&&count>0)home_pos=home_count;
     selected=home_pos<home_count?home_items[home_pos]:count;
@@ -570,7 +571,7 @@ static int matches(int i){
 }
 static void rebuild_library(void){
     lib_count=0;
-    if(cat==FOLDERS){for(int i=0;i<folder_n;i++)if(folder_members(i))lib_items[lib_count++]=count+FOLDER_BASE+i;lib_pos=lib_top=0;lib_scroll=0;return;}
+    if(cat==FOLDERS){for(int i=0;i<folder_n;i++)if(folder_members(i))lib_items[lib_count++]=count+FOLDER_BASE+i;lib_items[lib_count++]=count+SYS_CREATE_FOLDER;lib_pos=lib_top=0;lib_scroll=0;return;}
     for(int i=0;i<count;i++)if(matches(i))lib_items[lib_count++]=i;
     for(int i=1;i<lib_count;i++){
         int x=lib_items[i],j=i;
@@ -1436,10 +1437,10 @@ static void login_draw(void){
         if(i==profile){outline(x,y,sz,sz+30);gradient(x,y+sz,sz,30,C(47,136,219,120),C(12,57,134,80));centered(x+sz/2,y+sz+22,.82f,WHITE,names[i]);}
     }
 }
-static const char *system_names[]={"Library","Capture Gallery","PlayStation Store","What's New","Internet Browser","Media Player","The Playroom"};
-static const int system_icons[]={8,14,15,16,17,18,19};
+static const char *system_names[]={"Library","Capture Gallery","PlayStation Store","What's New","Internet Browser","Media Player","The Playroom","TV & Video","PlayStation Now","Create New"};
+static const int system_icons[]={8,14,15,16,17,18,19,18,15,8};
 static void folder_tile(int f,float x,float y,float size);
-static const char *item_name(int ix){int f=folder_index(ix);return f>=0?folders[f].name:ix<count?apps[ix].name:ix-count<=SYS_PLAYROOM?system_names[ix-count]:"";}
+static const char *item_name(int ix){int f=folder_index(ix);return f>=0?folders[f].name:ix<count?apps[ix].name:ix-count<=SYS_CREATE_FOLDER?system_names[ix-count]:"";}
 static void tile(int ix,float x,float y,float size,int active){
     x=roundf(x);y=roundf(y);size=roundf(size);
     gradient(x,y,size,size,C(29,97,178,255),C(10,43,104,255));
@@ -1453,7 +1454,7 @@ static void tile(int ix,float x,float y,float size,int active){
         if(apps[ix].favorite){box(x+size-26,y+3,23,23,C(4,29,78,180));glyph(I_STAR,x+size-24,y+5,19,C(248,221,132,255));}
     }else if(folder_index(ix)>=0){folder_tile(folder_index(ix),x,y,size);
     }else {
-        int id=ix-count;if(id==SYS_STORE&&store_tile_tex)fit_art(store_tile_tex,x,y,size,size,1);else if(id==SYS_NEWS&&news_tile_tex)fit_art(news_tile_tex,x,y,size,size,1);else if(id>=0&&id<=SYS_PLAYROOM)ui_icon(system_icons[id],x+size*.17f,y+size*.17f,size*.66f);
+        int id=ix-count;if(id==SYS_STORE&&store_tile_tex)fit_art(store_tile_tex,x,y,size,size,1);else if(id==SYS_NEWS&&news_tile_tex)fit_art(news_tile_tex,x,y,size,size,1);else if(id>=0&&id<=SYS_CREATE_FOLDER)ui_icon(system_icons[id],x+size*.17f,y+size*.17f,size*.66f);
     }
     if(active&&(ix==count+SYS_NEWS||folder_index(ix)>=0)){
         float h=roundf(size*.22f);box(x,y+size,size,h,C(5,76,191,255));
@@ -1739,7 +1740,7 @@ static void list_draw(void){
             float x=roundf(gx+col*step),y=roundf(y0+row*rstep-scrolled);
             float w=roundf(cw),h=roundf(ih);
             box(x,y,w,h,C(12,92,204,128));
-            if(folder_index(ix)>=0){folder_tile(folder_index(ix),x,y,h);}else {vita2d_texture *t=icon_for(ix);if(t)fit_art(t,x,y,h,h,1);
+            if(ix==count+SYS_CREATE_FOLDER){ref_button(RB_FOLDER,x+h*.25f,y+h*.25f,h*.5f,h*.5f);}else if(folder_index(ix)>=0){folder_tile(folder_index(ix),x,y,h);}else {vita2d_texture *t=icon_for(ix);if(t)fit_art(t,x,y,h,h,1);
             else glyph(apps[ix].kind==GAMES?I_GAME:I_APP,x+ih*.26f,y+ih*.25f,ih*.48f,LIGHT);}
             /* Wrap names into the adjacent text panel rather than truncating after one line. */
             const char *p=item_name(ix);float width=cw-ih-9,fs=.75f+collapse*.07f;
@@ -1788,9 +1789,10 @@ static void draw_options(void){
     float x=960-286*m;
     gradient(x,0,286,544,C(4,17,39,247),C(1,8,23,250));
     text(x+24,66,1.1f,WHITE,"Options");
-    const char *rows[]={"Start",option_app>=0&&option_app<count&&apps[option_app].favorite?"Remove from favorites":"Add to favorites","Information","Classify as game","Classify as application","Automatic classification","Add to Folder","Close"};
-    for(int i=0;i<8;i++){
-        float y=105+i*47;
+    const char *rows[]={"Start",option_app>=0&&option_app<count&&apps[option_app].favorite?"Remove from favorites":"Add to favorites","Information","Classify as game","Classify as application","Automatic classification","Add to Folder","Check for Update","Update History","Health and Safety","Intellectual Property Notices","Delete","Close"};
+    int top=option_pos>7?option_pos-7:0;
+    for(int i=top;i<13&&i<top+8;i++){
+        float y=105+(i-top)*47;
         if(i==option_pos){box(x+13,y,260,42,C(44,104,164,165));outline(x+13,y,260,42);}
         float sc=.83f;while(sc>.60f&&vita2d_pgf_text_width(font,sc,tr(rows[i]))>252)sc-=.03f;text(x+24,y+27,sc,WHITE,rows[i]);
     }
@@ -1814,6 +1816,9 @@ static void launch(void){
         if(k==SYS_GALLERY){media_mode=0;gallery_enter();move_zone(GALLERY);}
         else if(k==SYS_STORE||k==SYS_BROWSER){offline_enter(k);move_zone(SYSTEM_PAGE);}
         else if(k==SYS_NEWS){return;}
+        else if(k==SYS_TV){ref_open(208);return;}
+        else if(k==SYS_NOW){ref_open(209);return;}
+        else if(k==SYS_CREATE_FOLDER){folder_begin(-1);return;}
         else if(k==SYS_MEDIA||k==SYS_PLAYROOM){offline_enter(k);move_zone(SYSTEM_PAGE);}
         else move_zone(LIBRARY);return;}
     if(launch_pending<0){launch_pending=selected;launch_mix=0;option_open=0;}
@@ -1822,7 +1827,7 @@ static void launch_now(void){
     if(launch_pending<0)return;selected=launch_pending;launch_pending=-1;
     if(selected>=count)return;
     char uri[80];const char *tid=apps[selected].id;const char *native=ob_native_uri(tid);
-    if(!strncmp(tid,"NPXS",4)&&!native){snprintf(status,sizeof status,"System app must be opened from LiveArea");log_event("native URI unavailable id=%s",tid);if(folder_inline())home_sync();return;}
+    if(!strncmp(tid,"NPXS",4)&&!native){ref_unavailable();log_event("native URI unavailable id=%s",tid);if(folder_inline())home_sync();return;}
     if(native)snprintf(uri,sizeof uri,"%s",native);else snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",tid);
     ob_save_profile();ob_prepare_launch(tid);
     log_event("launch request id=%s uri=%s",apps[selected].id,uri);flush_log();
@@ -1859,13 +1864,14 @@ static void input(unsigned p){
     if(zone==LIBRARY&&!option_open&&((p&SCE_CTRL_TRIANGLE)||(!cat_focus&&lib_pos<LIB_COLS&&(p&SCE_CTRL_UP)))){sort_choice=lib_sort;sort_open=1;return;}
     if(option_open){
         if(p&(SCE_CTRL_CIRCLE|SCE_CTRL_START)){option_open=0;return;}
-        if(p&SCE_CTRL_UP)option_pos=clamp(option_pos-1,7);
-        if(p&SCE_CTRL_DOWN)option_pos=clamp(option_pos+1,7);
+        if(p&SCE_CTRL_UP)option_pos=clamp(option_pos-1,12);
+        if(p&SCE_CTRL_DOWN)option_pos=clamp(option_pos+1,12);
         if(p&SCE_CTRL_CROSS){option_open=0;if(option_app<0||option_app>=count)return;
             if(option_pos==0){selected=option_app;launch();}
             else if(option_pos==1){favorite(option_app);if(option_library&&cat==FAVORITES)rebuild_library();}
             else if(option_pos==2){info_parent=zone;info_scroll=0;move_zone(INFO_PAGE);}
             else if(option_pos==6){folder_begin(option_app);}
+            else if(option_pos>=7&&option_pos<=11){ref_unavailable();}
             else if(option_pos>=3&&option_pos<=5){App *a=&apps[option_app];a->override=option_pos==3?GAMES:option_pos==4?APPLICATIONS:0;if(!a->override){a->kind=classify(a);classify_catalog();}else a->kind=a->override;type_overrides(1);if(option_library)rebuild_library();}
         }
         return;
@@ -1933,7 +1939,7 @@ static void input(unsigned p){
             if((p&SCE_CTRL_RIGHT)&&lib_pos%LIB_COLS<LIB_COLS-1&&lib_pos+1<lib_count)lib_pos++;
             if(p&SCE_CTRL_UP)lib_pos=clamp(lib_pos-LIB_COLS,lib_count-1);
             if(p&SCE_CTRL_DOWN)lib_pos=clamp(lib_pos+LIB_COLS,lib_count-1);
-            if(p&(SCE_CTRL_START)){if(folder_index(lib_items[lib_pos])>=0){folder_options(folder_index(lib_items[lib_pos]));return;}option_library=1;option_app=lib_items[lib_pos];option_open=1;option_pos=0;return;}
+            if(p&(SCE_CTRL_START)){if(lib_items[lib_pos]==count+SYS_CREATE_FOLDER){folder_begin(-1);return;}if(folder_index(lib_items[lib_pos])>=0){folder_options(folder_index(lib_items[lib_pos]));return;}option_library=1;option_app=lib_items[lib_pos];option_open=1;option_pos=0;return;}
             if((p&SCE_CTRL_CROSS)&&lib_count){selected=lib_items[lib_pos];launch();}
         }
     }else if(zone==FUNCTIONS){

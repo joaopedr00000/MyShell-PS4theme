@@ -58,7 +58,7 @@ static int store_top;
 static uint64_t store_entered;
 static float store_age(void){return (ticks()-store_entered)/1000000.f;}
 static int store_loading(void){return store_age()<5.8f;}
-static void store_rebuild(void){store_count=0;system_pos=0;store_top=0;}
+static void store_rebuild(void){store_count=0;system_pos=0;if(store_filter<store_top)store_top=store_filter;if(store_filter>=store_top+11)store_top=store_filter-10;}
 static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=store_top=0;store_entered=ticks();store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 static void store_header(void){
     if(store_loading())gradient(0,0,960,80,C(0,0,15,240),C(0,0,30,0));
@@ -99,12 +99,12 @@ static void offline_draw(void){
         gradient(0,240,225,304,C(0,2,53,255),C(0,0,51,255));
         ui_alpha=a;store_header();
         ui_alpha=a*smooth01((age-5.8f)/.28f);
-        for(int i=0;i<STORE_TABS;i++){
-            float y=store_rows[i];int focus=i==store_filter&&store_focus==0;
+        for(int i=store_top;i<STORE_TABS&&i<store_top+11;i++){
+            float y=100+(i-store_top)*38;int focus=i==store_filter&&store_focus==0;
             if(focus){gradient(0,y,225,35,C(175,191,226,255),C(171,189,217,255));box(0,y,225,1,WHITE);box(0,y+34,225,1,C(219,236,255,255));}
             text(49,y+23,.80f,focus?C(12,19,32,255):WHITE,store_tabs[i]);
         }
-        box(49,268,156,1,C(205,216,232,120));box(49,338,156,1,C(205,216,232,120));box(49,443,156,1,C(205,216,232,120));
+        box(222,100,1,418,C(190,215,255,75));box(222,100+store_top*418.f/STORE_TABS,2,418*11.f/STORE_TABS,LIGHT);
         ui_alpha=a;return;
     }
     if(system_page==SYS_BROWSER){browser_draw();return;}

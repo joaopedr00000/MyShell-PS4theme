@@ -17,7 +17,7 @@ static void touch_tap(float x,float y,int held){
     if(folder_mode){if(!held)folder_touch(x,y);return;}
     if(held&&zone!=HOME&&zone!=LIBRARY)return;
     if(held&&(option_open||sort_open))return;
-    if(option_open){float bx=960-286*smooth01(option_mix);if(x<bx){input(SCE_CTRL_CIRCLE);return;}for(int i=0;i<8;i++)if(hit(x,y,bx+13,105+i*47,260,42)){option_pos=i;input(SCE_CTRL_CROSS);return;}return;}
+    if(option_open){float bx=960-286*smooth01(option_mix);if(x<bx){input(SCE_CTRL_CIRCLE);return;}int top=option_pos>7?option_pos-7:0;for(int i=top;i<13&&i<top+8;i++)if(hit(x,y,bx+13,105+(i-top)*47,260,42)){option_pos=i;input(SCE_CTRL_CROSS);return;}return;}
     if(zone==LIBRARY&&sort_open){for(int i=0;i<4;i++)if(hit(x,y,528,138+i*38,354,35)){sort_choice=i;input(SCE_CTRL_CROSS);return;}input(SCE_CTRL_CIRCLE);return;}
     if(zone==WELCOME){input(SCE_CTRL_CROSS);return;}
     if(zone==LOGIN){for(int i=0;i<3;i++)if(hit(x,y,480+(i-1)*172-72,229,144,174)){profile=i;input(SCE_CTRL_CROSS);return;}return;}
@@ -87,7 +87,7 @@ static void touch_tap(float x,float y,int held){
         input(SCE_CTRL_START);return;
     }
     if(zone==SYSTEM_PAGE){
-        if(system_page==SYS_STORE){if(store_loading())return;if(hit(x,y,257,21,94,31)){store_focus=2;input(SCE_CTRL_CROSS);return;}if(hit(x,y,374,21,70,31)){store_focus=3;return;}for(int i=0;i<STORE_TABS;i++)if(hit(x,y,0,store_rows[i],225,35)){store_focus=0;store_filter=i;store_rebuild();return;}}
+        if(system_page==SYS_STORE){if(store_loading())return;if(hit(x,y,257,21,94,31)){store_focus=2;input(SCE_CTRL_CROSS);return;}if(hit(x,y,374,21,70,31)){store_focus=3;return;}for(int i=store_top;i<STORE_TABS&&i<store_top+11;i++)if(hit(x,y,0,100+(i-store_top)*38,225,35)){store_focus=0;store_filter=i;store_rebuild();return;}}
         else if(system_page==SYS_BROWSER){if(browser_notice){if(hit(x,y,409,307,142,34))input(SCE_CTRL_CROSS);return;}if(hit(x,y,18,83,924,31)){browser_focus=0;input(SCE_CTRL_CROSS);return;}for(int i=0;i<5;i++)if(hit(x,y,72+i*124,151,118,36)){browser_focus=i+1;input(SCE_CTRL_CROSS);return;}if(hit(x,y,51,366,164,42)){browser_focus=6;input(SCE_CTRL_CROSS);return;}}
         else if(system_page==SYS_PLAYROOM){if(y<68&&x>=680)input(SCE_CTRL_RTRIGGER);else if(y>=470){if(x<290)input(SCE_CTRL_LTRIGGER);else if(x<490)input(SCE_CTRL_CROSS);else if(x<730)input(SCE_CTRL_TRIANGLE);else input(SCE_CTRL_CIRCLE);}else{cam_x=clamp((int)x,910);cam_y=clamp((int)y,440);input(SCE_CTRL_CROSS);}}
         else if(system_page==SYS_MEDIA){for(int i=0;i<2;i++)if(hit(x,y,144,115+i*53,670,40)){system_pos=i;input(SCE_CTRL_CROSS);return;}}
