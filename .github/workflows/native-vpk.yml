@@ -1,7 +1,7 @@
 name: Build VitaOrbis VPK
 on:
   push:
-    branches: [main, 'recovery/00.30-private-base', 'recovery/00.30-video']
+    branches: [main, 'recovery/00.30-private-base', 'recovery/00.30-video', 'recovery/00.30-autoboot']
     paths: ['native/**', '.github/workflows/native-vpk.yml']
   workflow_dispatch:
 permissions:
@@ -25,6 +25,7 @@ jobs:
           cmake -E tar xf ../build/VitaOrbis.vpk
           test -s eboot.bin
           test -s sce_sys/param.sfo
+          test -s plugins/VitaOrbisBoot.suprx
       - uses: actions/upload-artifact@v4
         with:
           name: VitaOrbis-alpha-vpk

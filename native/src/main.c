@@ -1338,9 +1338,10 @@ static void home_draw(void){
     }
     if(count==0&&zone!=FUNCTIONS)text(72,445,.85,LIGHT,"No titles detected. Open Settings > Refresh; send session.log.");
 }
+#include "boot_manager.h"
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System"};
 static const int settings_icons[]={1,2,5,3,1,5};
-static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,4};return n[g];}
+static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,6};return n[g];}
 static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 #include "gallery.h"
@@ -1368,7 +1369,7 @@ static void settings_draw(void){
         else if(g==2){labels[0]="Moving background";values[0]=dynamic_theme?"On":"Off";labels[1]="Game backgrounds";values[1]=game_art?"On":"Off";}
         else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;}
         else if(g==4){for(int i=0;i<LANG_COUNT;i++){labels[i]=lang_names[i];values[i]=i==language?"✓":NULL;}}
-        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";}
+        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install auto-start plugin";values[4]=ob_installed()?"Installed":"Off";labels[5]="Uninstall auto-start plugin";}
         setting_selection(x,base+sub_focus*43.f,w);
         for(int i=0;i<n;i++)setting_line(x,base+i*43.f,w,labels[i],values[i],-1);
     }
@@ -1514,8 +1515,11 @@ static void launch(void){
 static void launch_now(void){
     if(launch_pending<0)return;selected=launch_pending;launch_pending=-1;
     if(selected>=count)return;
-    char uri[80];snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",apps[selected].id);
-    log_event("launch request id=%s",apps[selected].id);flush_log();
+    char uri[80];const char *tid=apps[selected].id;const char *native=ob_native_uri(tid);
+    if(!strncmp(tid,"NPXS",4)&&!native){snprintf(status,sizeof status,"System app must be opened from LiveArea");log_event("native URI unavailable id=%s",tid);return;}
+    if(native)snprintf(uri,sizeof uri,"%s",native);else snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",tid);
+    ob_save_profile();
+    log_event("launch request id=%s uri=%s",apps[selected].id,uri);flush_log();
     atomic_store(&music_active,0);
     int rc=sceAppMgrLaunchAppByUri(0xFFFFF,uri);
     if(rc<0){music_update();home_sync();}
@@ -1570,7 +1574,7 @@ static void input(unsigned p){
     if(p&SCE_CTRL_START){move_zone(LIBRARY);return;}
     if(p&SCE_CTRL_CIRCLE){if(zone==HOME)return;if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}if(zone==LIBRARY)move_zone(library_parent);else if(zone==SAFETY_MENU)move_zone(SETTINGS);else if(zone==SETTINGS_SUB)move_zone(SETTINGS);else if(zone==SETTINGS||zone==POWER_MENU||zone==SOCIAL_PAGE)move_zone(FUNCTIONS);else move_zone(HOME);return;}
     if(zone==SAFETY_MENU)return;
-    if(zone==POWER_MENU){if(p&SCE_CTRL_UP)power_pos=clamp(power_pos-1,2);if(p&SCE_CTRL_DOWN)power_pos=clamp(power_pos+1,2);if(p&SCE_CTRL_CROSS){if(power_pos<2)move_zone(LOGIN);else running=0;}return;}
+    if(zone==POWER_MENU){if(p&SCE_CTRL_UP)power_pos=clamp(power_pos-1,2);if(p&SCE_CTRL_DOWN)power_pos=clamp(power_pos+1,2);if(p&SCE_CTRL_CROSS){if(power_pos<2)move_zone(LOGIN);else {if(!ob_installed()||ob_flag(OB_EXIT)){sceIoRemove(OB_RETURN);running=0;}else snprintf(status,sizeof status,"Cannot disable automatic return");}}return;}
     if(zone==SOCIAL_PAGE){
         if(social_page==3){
             if(p&SCE_CTRL_UP)social_item=0;
@@ -1595,7 +1599,7 @@ static void input(unsigned p){
             else if(g==2){if(settings_item==0)dynamic_theme=!dynamic_theme;else game_art=!game_art;save_theme();}
             else if(g==3){if(settings_item==0)music_toggle();else if(settings_item==2){sfx_enabled=!sfx_enabled;music_save();}else {int *v=settings_item==1?&music_volume:&sfx_volume;*v=*v>=100?0:*v+10;music_save();}}
             else if(g==4){language=settings_item;locale_save();}
-            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}}
+            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(settings_item==4)ob_change(1);else if(settings_item==5)ob_change(0);}
         }return;
     }else if(zone==LIBRARY){
         if(cat_focus){
@@ -1647,7 +1651,7 @@ int main(void){
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
     log_file=fopen(DATA "/session.log","w");
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
-    log_event("VitaOrbis 00.30 boot; isolated recovery Store test");flush_log();
+    log_event("VitaOrbis 00.30 boot; optional auto-start test");flush_log();
     {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.30\n",v);fclose(v);}}
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
@@ -1657,6 +1661,7 @@ int main(void){
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();
     scan();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
+    sceIoRemove(OB_EXIT);if(ob_take_return()){zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("boot automatic return profile=%d",profile);}
     start_loader();load_effects();avatar_start();meta_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
