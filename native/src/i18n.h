@@ -91,7 +91,7 @@ static const char *translations[][LANG_COUNT]={
 {"Power","Energia","Alimentación","Alimentation","Alimentazione","Power"},
 {"Welcome Back to PlayStation","Bem-vindo de volta ao PlayStation","Bienvenido de nuevo a PlayStation","Bon retour sur PlayStation","Bentornato su PlayStation","Willkommen zurück bei PlayStation"},
 {"Press the X button to use the controller.","Pressione X para usar o controle.","Pulsa X para usar el mando.","Appuyez sur X pour utiliser la manette.","Premi X per usare il controller.","Drücke X, um den Controller zu verwenden."},
-{"Who is using this controller?","Quem está usando este controle?","¿Quién está usando este mando?","Qui utilise cette manette ?","Chi usa questo controller?","Wer benutzt diesen Controller?"},
+{"Who is using this console?","Quem está usando o console?","¿Quién está usando esta consola?","Qui utilise cette console ?","Chi usa questa console?","Wer benutzt diese Konsole?"},
 {"New User","Novo usuário","Nuevo usuario","Nouvel utilisateur","Nuovo utente","Neuer Benutzer"},
 {"Guest","Convidado","Invitado","Invité","Ospite","Gast"},
 {"Start","Iniciar","Iniciar","Démarrer","Avvia","Starten"},

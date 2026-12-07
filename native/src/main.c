@@ -1339,7 +1339,7 @@ static void welcome_draw(void){
 }
 static void login_draw(void){
     if(!shared_intro_brand)brand_draw(1.f);
-    centered(480,138,1.03f,WHITE,"Who is using this controller?");
+    centered(480,138,1.03f,WHITE,"Who is using this console?");
     const char *names[]={"New User",player_name,"Guest"};
     for(int i=0;i<3;i++){
         float k=profile_scale[i],sz=126+16*k,x=480+(i-1)*172-sz/2,y=237-(sz-126)/2;
