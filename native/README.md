@@ -143,3 +143,6 @@ Video thumbnails: gallery worker extracts a real H.264 frame from local MP4/M4V,
 
 ## AutoBoot v3 regression recovery
 Restore the exact 16-slot AppMgr query and LiveArea readiness check from build 44 (hardware-confirmed cold boot). Direct-home marker is best effort, not a gate on launch. Explicit app launch handoff augments return detection; no changes to launcher executable source, thumbnails, theme, or sounds in this revision. Cold boot and return require hardware retest. Uninstall/reinstall the optional plugin to update its installed copy.
+
+## Native account display name
+Read /CONFIG/SYSTEM/username before drawing the UI, then prefer the validated public Online ID from sceNpManagerGetNpId when available. Login, home and profile share player_name. No credentials, account identifiers or names written to logs. Guest/New User remain local placeholders. PS-button interception and system-wide social integration remain separate research tasks.

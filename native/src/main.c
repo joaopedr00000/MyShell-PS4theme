@@ -35,6 +35,7 @@
 #include <psp2/net/http.h>
 #include <psp2/libssl.h>
 #include <psp2/np/mgr.h>
+#include <psp2/registrymgr.h>
 typedef struct sqlite3 sqlite3;
 typedef struct sqlite3_stmt sqlite3_stmt;
 typedef struct {void *(*xMalloc)(int);void *(*xRealloc)(void*,int);void (*xFree)(void*);} OrbisSqliteMalloc;
@@ -106,6 +107,27 @@ extern int sceNpGetServiceState(int *state);
 extern int sceNpBasicGetFriendListEntryCount(int *count);
 extern int sceNpBasicGetFriendListEntries(unsigned start,SceNpId *ids,unsigned capacity,SceSize *received);
 static char player_name[17]="Player";
+static atomic_int account_name_ready;
+static char account_name_pending[17];
+/* Only read the public display name, never the email, account ID or token. */
+static int account_name_valid(const char *s,size_t n){
+    if(!n||n>16)return 0;
+    for(size_t i=0;i<n;i++){unsigned char ch=s[i];if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_'||ch=='-'))return 0;}
+    return 1;
+}
+static void account_name_local(void){
+    char name[128]={0};
+    int rc=sceRegMgrGetKeyStr("/CONFIG/SYSTEM","username",name,sizeof name);
+    size_t n=strnlen(name,sizeof name);
+    if(rc>=0&&account_name_valid(name,n)){memcpy(player_name,name,n);player_name[n]=0;}
+}
+static void account_name_psn(void){
+    if(atomic_load(&account_name_ready))return;
+    SceNpId id={0};int rc=sceNpManagerGetNpId(&id);
+    const char *s=(const char*)id.onlineId.data;size_t n=strnlen(s,sizeof id.onlineId.data);
+    if(rc>=0&&account_name_valid(s,n)){memcpy(account_name_pending,s,n);account_name_pending[n]=0;atomic_store(&account_name_ready,1);}
+}
+
 static int avatar_auto=1;
 static SceUID avatar_thread=-1;
 static atomic_int avatar_result,avatar_cancel;
@@ -1102,7 +1124,7 @@ static void avatar_start(void){
 }
 static void avatar_poll(void){
     static int handled=0;int res=atomic_load(&avatar_result);if(!res||handled)return;handled=1;
-    if(avatar_name[0])snprintf(player_name,sizeof player_name,"%s",avatar_name);
+    /* Identity is independent of the avatar cache and its success. */
     if(res>0){
         avatar_tex=vita2d_create_empty_texture(128,128);
         if(avatar_tex){
@@ -1126,6 +1148,7 @@ static int social_worker(SceSize args,void *arg){
     while(!atomic_load(&social_stop)){
         int state=-1,count=-1,entries_rc=-1;SceSize received=0;
         int sr=np<0?np:sceNpGetServiceState(&state);
+        if(np>=0)account_name_psn();
         int cr=basic<0?basic:sceNpBasicGetFriendListEntryCount(&count);
         if(cr>=0&&count>0&&count<=2000){
             SceNpId ids[16];memset(ids,0,sizeof ids);
@@ -1143,6 +1166,7 @@ static int social_worker(SceSize args,void *arg){
 }
 static void social_start(void){social_thread=start_worker("orbisSocial",social_worker);}
 static void social_poll(void){
+    static int name_applied=0;if(!name_applied&&atomic_load(&account_name_ready)){memcpy(player_name,account_name_pending,sizeof player_name);name_applied=1;log_event("PSN online display name read successfully");}
     static int last=0;int n=atomic_load(&social_ready);if(!n||n==last)return;last=n;
     log_event("social probe state=%d state_rc=%08X total=%d count_rc=%08X entries_rc=%08X received=%d",atomic_load(&social_state),(unsigned)atomic_load(&social_state_rc),atomic_load(&social_count),(unsigned)atomic_load(&social_count_rc),(unsigned)atomic_load(&social_entries_rc),atomic_load(&social_entries));
 }
@@ -1653,6 +1677,7 @@ int main(void){
     if(log_file)setvbuf(log_file,NULL,_IOFBF,8192);
     log_event("VitaOrbis 00.30 boot; optional auto-start test");flush_log();
     {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.30\n",v);fclose(v);}}
+    account_name_local();
     load_theme();locale_load();home_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
