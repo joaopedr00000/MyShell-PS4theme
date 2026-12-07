@@ -4,6 +4,13 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Folders","Pastas","Carpetas","Dossiers","Cartelle","Ordner"},
+{"Add to Folder","Adicionar à pasta","Añadir a carpeta","Ajouter au dossier","Aggiungi alla cartella","Zum Ordner hinzufügen"},
+{"Create New","Criar nova","Crear nueva","Créer un dossier","Crea nuova","Neu erstellen"},
+{"Select Content","Selecionar conteúdo","Seleccionar contenido","Sélectionner le contenu","Seleziona contenuto","Inhalte auswählen"},
+{"Edit Folder","Editar pasta","Editar carpeta","Modifier le dossier","Modifica cartella","Ordner bearbeiten"},
+{"Delete Folder","Excluir pasta","Eliminar carpeta","Supprimer le dossier","Elimina cartella","Ordner löschen"},
+{"Confirm","Confirmar","Confirmar","Confirmer","Conferma","Bestätigen"},
 {"PS button opens VitaOrbis (Beta)","Botão PS abre VitaOrbis (Beta)","Botón PS abre VitaOrbis (Beta)","Bouton PS ouvre VitaOrbis (Beta)","Tasto PS apre VitaOrbis (Beta)","PS-Taste öffnet VitaOrbis (Beta)"},
 {"Install auto-start plugin","Instalar plugin de inicialização","Instalar plugin de inicio","Installer le plugin de démarrage","Installa plugin di avvio","Autostart-Plugin installieren"},
 {"Uninstall auto-start plugin","Desinstalar plugin de inicialização","Desinstalar plugin de inicio","Désinstaller le plugin de démarrage","Disinstalla plugin di avvio","Autostart-Plugin deinstallieren"},

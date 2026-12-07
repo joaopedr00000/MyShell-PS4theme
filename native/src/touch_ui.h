@@ -13,9 +13,10 @@ static void touch_home_set(float f){
 static void touch_func(int i){function=clamp(i,FUNC_COUNT-1);if(zone!=FUNCTIONS)move_zone(FUNCTIONS);input(SCE_CTRL_CROSS);}
 static void touch_tap(float x,float y,int held){
     if(launch_pending>=0)return;
+    if(folder_mode){if(!held)folder_touch(x,y);return;}
     if(held&&zone!=HOME&&zone!=LIBRARY)return;
     if(held&&(option_open||sort_open))return;
-    if(option_open){float bx=960-286*smooth01(option_mix);if(x<bx){input(SCE_CTRL_CIRCLE);return;}for(int i=0;i<7;i++)if(hit(x,y,bx+13,105+i*47,260,42)){option_pos=i;input(SCE_CTRL_CROSS);return;}return;}
+    if(option_open){float bx=960-286*smooth01(option_mix);if(x<bx){input(SCE_CTRL_CIRCLE);return;}for(int i=0;i<8;i++)if(hit(x,y,bx+13,105+i*47,260,42)){option_pos=i;input(SCE_CTRL_CROSS);return;}return;}
     if(zone==LIBRARY&&sort_open){for(int i=0;i<4;i++)if(hit(x,y,528,138+i*38,354,35)){sort_choice=i;input(SCE_CTRL_CROSS);return;}input(SCE_CTRL_CIRCLE);return;}
     if(zone==WELCOME){input(SCE_CTRL_CROSS);return;}
     if(zone==LOGIN){for(int i=0;i<3;i++)if(hit(x,y,480+(i-1)*172-72,229,144,174)){profile=i;input(SCE_CTRL_CROSS);return;}return;}
@@ -36,7 +37,7 @@ static void touch_tap(float x,float y,int held){
             if(!hit(x,y,tx,content_y,sz,sz+(i==home_pos&&zone!=FUNCTIONS?sz*.22f:0)))continue;
             if(zone==FUNCTIONS)move_zone(HOME);
             int same=i==home_pos;home_pos=i;home_sync();
-            if(held){if(selected<count)input(SCE_CTRL_START);}
+            if(held){if(selected<count||folder_index(selected)>=0)input(SCE_CTRL_START);}
             else if(selected==count+SYS_NEWS){if(same)input(SCE_CTRL_DOWN);}
             else if(same)input(SCE_CTRL_CROSS);
             return;
@@ -45,7 +46,7 @@ static void touch_tap(float x,float y,int held){
     if(zone==LIBRARY){
         if(hit(x,y,520,74,370,32)){input(SCE_CTRL_TRIANGLE);return;}
         float c=smooth01(lib_collapse),gx=295-151*c,step=(890-gx+4)/3,cw=step-4,ih=cw*.49f,rs=ih+4,sc=lib_scroll/LIB_STEP*rs;
-        if(x<gx-4){for(int i=0;i<3;i++)if(hit(x,y,65,162+i*42,cat_focus?178:65,42)){cat_focus=1;if(cat!=i){cat=i;rebuild_library();}return;}return;}
+        if(x<gx-4){for(int i=0;i<4;i++)if(hit(x,y,65,162+i*42,cat_focus?178:65,42)){cat_focus=1;int c=folder_cat_slot(i);if(cat!=c){cat=c;rebuild_library();}return;}return;}
         if(!cat_focus&&lib_count){float ft=(lib_pos/LIB_COLS)*rs;sc=fmaxf(sc,ft+ih+2-(542-125));sc=fmaxf(0,fminf(sc,ft));}
         if(y<122)return;
         int col=(int)floorf((x-gx)/step),row=(int)floorf((y-125+sc)/rs),i=row*LIB_COLS+col;
@@ -91,7 +92,7 @@ static void touch_tap(float x,float y,int held){
     }
 }
 static int touch_mode(float x,float y,int axis){
-    if(option_open||sort_open||x<24)return TD_NONE;
+    if(folder_mode||option_open||sort_open||x<24)return TD_NONE;
     if(zone==HOME){if(axis==1&&y>=64&&y<465)return TD_HOME;return TD_NONE;}
     if(zone==FUNCTIONS)return axis==1?TD_FUNCTION:TD_NONE;
     if(zone==DETAILS&&selected==count+SYS_NEWS)return TD_NEWS;
@@ -143,6 +144,7 @@ static int touch_update(unsigned press){
         if(tg.z!=zone||tg.sub!=touch_sub()||tg.blocked){touch_reset();return 1;}
         if(!tg.drag){float x=tg.sx,y=tg.sy;int held=now-tg.began>=600000;touch_reset();touch_tap(x,y,held);return 1;}
         if(!tg.mode){
+            if(folder_mode&&tg.axis==2){if(tg.y-tg.sy>40)folder_input(SCE_CTRL_UP);else if(tg.y-tg.sy<-40)folder_input(SCE_CTRL_DOWN);touch_reset();return 1;}
             if(tg.sx<24&&tg.x-tg.sx>85&&tg.axis==1){touch_reset();input(SCE_CTRL_CIRCLE);return 1;}
             float dy=tg.y-tg.sy;
             if(fabsf(dy)>65&&tg.axis==2){if(zone==HOME)input(dy>0?SCE_CTRL_UP:SCE_CTRL_DOWN);else if(zone==FUNCTIONS&&dy<0)input(SCE_CTRL_DOWN);}
