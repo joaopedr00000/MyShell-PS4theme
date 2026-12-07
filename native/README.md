@@ -140,3 +140,6 @@ Settings > System > Install/Uninstall auto-start plugin. User-mode SceShell modu
 Direct home on cold boot and return; explicit launch handoff and full process list, including suspended apps. Media Player hides both test entries, normal playback unchanged. Update plugin by uninstalling the old version and reinstalling after restart. Hardware verification pending.
 
 Video thumbnails: gallery worker extracts a real H.264 frame from local MP4/M4V, downsamples to 192px and uses existing thumbnail cache/render-thread upload. No audio or full playback texture for preview; serializes playback with pending thumbnail jobs. Unsupported formats retain video icon. Hardware verification pending.
+
+## AutoBoot v3 regression recovery
+Restore the exact 16-slot AppMgr query and LiveArea readiness check from build 44 (hardware-confirmed cold boot). Direct-home marker is best effort, not a gate on launch. Explicit app launch handoff augments return detection; no changes to launcher executable source, thumbnails, theme, or sounds in this revision. Cold boot and return require hardware retest. Uninstall/reinstall the optional plugin to update its installed copy.
