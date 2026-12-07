@@ -55,8 +55,8 @@ static void touch_tap(float x,float y,int held){
         }return;
     }
     if(zone==SETTINGS||zone==SETTINGS_SUB){
-        int n=zone==SETTINGS?6:settings_rows(settings_group);
-        for(int i=0;i<n;i++)if(hit(x,y,144,91+i*43,698,40)){
+        int n=zone==SETTINGS?SETTINGS_MENU_N:settings_rows(settings_group);
+        for(int i=0;i<n;i++)if(hit(x,y,140,80+i*43,679,43)){
             if(zone==SETTINGS){setting=i;input(SCE_CTRL_CROSS);}
             else {int same=settings_item==i;settings_item=i;
                 if(settings_group!=5||i<4||same)input(SCE_CTRL_CROSS);
@@ -85,7 +85,7 @@ static void touch_tap(float x,float y,int held){
         input(SCE_CTRL_START);return;
     }
     if(zone==SYSTEM_PAGE){
-        if(system_page==SYS_STORE){if(hit(x,y,252,11,95,31)){store_focus=2;input(SCE_CTRL_CROSS);return;}if(hit(x,y,350,11,76,31)){store_focus=3;return;}for(int i=store_top;i<STORE_TABS&&i<store_top+11;i++)if(hit(x,y,0,101+(i-store_top)*38,224,32)){store_focus=0;store_filter=i;store_rebuild();return;}}
+        if(system_page==SYS_STORE){if(store_loading())return;if(hit(x,y,257,21,94,31)){store_focus=2;input(SCE_CTRL_CROSS);return;}if(hit(x,y,374,21,70,31)){store_focus=3;return;}for(int i=0;i<STORE_TABS;i++)if(hit(x,y,0,store_rows[i],225,35)){store_focus=0;store_filter=i;store_rebuild();return;}}
         else if(system_page==SYS_BROWSER){if(browser_notice){if(hit(x,y,409,307,142,34))input(SCE_CTRL_CROSS);return;}if(hit(x,y,18,83,924,31)){browser_focus=0;input(SCE_CTRL_CROSS);return;}for(int i=0;i<5;i++)if(hit(x,y,72+i*124,151,118,36)){browser_focus=i+1;input(SCE_CTRL_CROSS);return;}if(hit(x,y,51,366,164,42)){browser_focus=6;input(SCE_CTRL_CROSS);return;}}
         else if(system_page==SYS_PLAYROOM){if(y<68&&x>=680)input(SCE_CTRL_RTRIGGER);else if(y>=470){if(x<290)input(SCE_CTRL_LTRIGGER);else if(x<490)input(SCE_CTRL_CROSS);else if(x<730)input(SCE_CTRL_TRIANGLE);else input(SCE_CTRL_CIRCLE);}else{cam_x=clamp((int)x,910);cam_y=clamp((int)y,440);input(SCE_CTRL_CROSS);}}
         else if(system_page==SYS_MEDIA){for(int i=0;i<2;i++)if(hit(x,y,144,115+i*53,670,40)){system_pos=i;input(SCE_CTRL_CROSS);return;}}
@@ -99,7 +99,7 @@ static int touch_mode(float x,float y,int axis){
     if(zone==LIBRARY)return x>=295-151*smooth01(lib_collapse)-3&&y>=122?TD_LIBRARY:TD_NONE;
     if(zone==GALLERY&&!media_albums&&atomic_load(&media_state)!=1)return TD_GALLERY;
     if(zone==SOCIAL_PAGE&&(social_page==0||social_page==1||social_page==4)&&axis==2)return TD_LIST;
-    if(zone==SYSTEM_PAGE&&system_page==SYS_STORE&&x<224&&axis==2)return TD_STORE;
+    if(zone==SYSTEM_PAGE&&system_page==SYS_STORE&&!store_loading()&&x<225&&axis==2)return TD_STORE;
     if(zone==INFO_PAGE&&axis==2)return TD_INFO;
     if(zone==PHOTO_VIEW&&axis==1&&!media_panel&&!media_information)return TD_PHOTO;
     return TD_NONE;

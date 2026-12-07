@@ -49,30 +49,57 @@ static void offline_poll(void){
     }
 }
 static void offline_shutdown(void){camera_close();}
-/* Store-only layout, based on the supplied PS4 footage at 05:44 and 06:07.
-   Focus: 0 side rail, 1 catalog, 2 Search, 3 Cart. No remote services. */
-static const char *store_tabs[]={"Featured","What's Hot","Deals","PS Plus","PS Now","Games","Add-Ons","Just for You","Movies & TV","Apps","Free","PS Music","Library","My Videos","Redeem Codes","Payment Methods"};
-#define STORE_TABS 16
+/* Supplied 11.4s clip, 3.9/7.5/10.8s: loading, header, rail.
+ * No live catalog, no game artwork, no fabricated cart or account. */
+static const char *store_tabs[]={"Featured","What's Hot","Deals","PS Plus","PS Now","Games","Add-Ons"};
+#define STORE_TABS 7
+static const int store_rows[]={146,181,216,355,390,460,495};
 static int store_top;
-static void store_rebuild(void){store_count=0;system_pos=0;if(store_filter<store_top)store_top=store_filter;if(store_filter>=store_top+11)store_top=store_filter-10;}
-static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=store_top=0;store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
+static uint64_t store_entered;
+static float store_age(void){return (ticks()-store_entered)/1000000.f;}
+static int store_loading(void){return store_age()<5.8f;}
+static void store_rebuild(void){store_count=0;system_pos=0;store_top=0;}
+static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=store_top=0;store_entered=ticks();store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
+static void store_header(void){
+    gradient(0,0,960,80,C(0,0,15,240),C(0,0,30,0));
+    ui_icon(15,49,27,17);text(71,45,.89f,WHITE,"PlayStation™Store");
+    Glyph g={.x=264,.y=30+ui_y,.k=.70f,.color=opacity(WHITE)};
+    arc(&g,9,9,7,0,6.2831853f,20);stroke(&g,14,14,22,22);
+    if(g.n){vita2d_color_vertex *v=vita2d_pool_memalign(g.n*sizeof(*v),sizeof(float));if(v){memcpy(v,g.v,g.n*sizeof(*v));vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,v,g.n);}}
+    text(285,45,.89f,WHITE,"Search");
+    Glyph cart={.x=380,.y=29+ui_y,.k=.70f,.color=opacity(WHITE)};
+    float p[]={1,2,4,2,7,16,19,16,22,6,5,6};poly(&cart,p,6,0);arc(&cart,9,20,1.5f,0,6.2831853f,10);arc(&cart,19,20,1.5f,0,6.2831853f,10);stroke(&cart,7,11,21,11);
+    if(cart.n){vita2d_color_vertex *v=vita2d_pool_memalign(cart.n*sizeof(*v),sizeof(float));if(v){memcpy(v,cart.v,cart.n*sizeof(*v));vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,v,cart.n);}}
+    text(403,45,.89f,WHITE,"Cart");
+    if(store_focus==2&&!store_loading())outline(257,21,94,31);
+    if(store_focus==3&&!store_loading())outline(374,21,70,31);
+}
+static void store_wait(float age){
+    /* 2x2 PlayStation symbols pulse in place; native texture if present. */
+    for(int i=0;i<4;i++){float pulse=.5f+.5f*sinf(age*7.f-i*1.55f),sz=7+7*pulse;
+        int shape=(i+(int)(age*2))%4;float x=418+(i%2)*17-sz/2,y=262+(i/2)*17-sz/2;
+        if(loading_tex[shape])fit_art(loading_tex[shape],x,y,sz,sz,0);
+        else glyph(shape==0?I_GRID:shape==1?I_TRIANGLE:shape==2?I_CROSS:I_CIRCLE,x,y,sz,WHITE);
+    }
+    text(460,277,.82f,WHITE,"Please wait...");
+    box(0,476,960,1,C(157,203,255,66));glyph(I_CIRCLE,53,480,17,C(244,111,83,255));text(75,496,.75f,WHITE,"Back");user_footer(474);
+}
 static void offline_draw(void){
     if(system_page==SYS_STORE){
-        gradient(0,0,960,62,C(1,12,44,235),C(1,12,44,0));
-        ui_icon(15,49,19,18);text(73,34,.78f,WHITE,"PlayStation Store");
-        text(266,34,.78f,WHITE,"Search");text(360,34,.78f,WHITE,"Cart");
-        if(store_focus==2)outline(252,11,95,31);
-        if(store_focus==3)outline(350,11,76,31);
-        box(0,79,224,465,C(2,7,39,226));
-        for(int i=store_top;i<STORE_TABS&&i<store_top+11;i++){
-            float y=101+(i-store_top)*38;
-            if(i==store_filter&&store_focus==0)box(0,y,224,32,C(211,224,241,255));
-            text(46,y+21,.73f,i==store_filter&&store_focus==0?C(12,24,45,255):WHITE,store_tabs[i]);
+        float age=store_age();
+        if(age>=3.7f)store_header();
+        if(age<5.8f){store_wait(age);return;}
+        float a=ui_alpha;ui_alpha*=smooth01((age-5.8f)/.28f);
+        /* The visible rail starts at y=146 and is 225px wide; the promotional game row is omitted. */
+        gradient(0,79,225,465,C(1,8,44,12),C(1,3,28,245));
+        box(0,146,225,398,C(0,2,28,195));
+        for(int i=0;i<STORE_TABS;i++){
+            float y=store_rows[i];int focus=i==store_filter&&store_focus==0;
+            if(focus){gradient(0,y,225,35,C(184,201,226,255),C(148,171,205,255));box(0,y,225,1,WHITE);box(0,y+34,225,1,C(219,236,255,255));}
+            text(49,y+23,.80f,focus?C(12,19,32,255):WHITE,store_tabs[i]);
         }
-        if(store_focus==3)centered(594,228,.86f,WHITE,"Store service unavailable");
-        else if(store_focus==2)centered(594,228,.86f,WHITE,"Search");
-        else {text(250,100,.88f,WHITE,store_tabs[store_filter]);centered(594,236,.87f,LIGHT,"Store service unavailable");}
-        text(780,514,.58f,LIGHT,"Offline");return;
+        box(49,268,156,1,C(205,216,232,120));box(49,338,156,1,C(205,216,232,120));box(49,443,156,1,C(205,216,232,120));
+        ui_alpha=a;return;
     }
     if(system_page==SYS_BROWSER){browser_draw();return;}
     box(0,0,960,544,C(0,0,0,255));if(cam_tex)fit_art(cam_tex,0,0,960,544,1);
@@ -85,6 +112,7 @@ static void offline_input(unsigned p){
     if(system_page==SYS_BROWSER){browser_input(p);return;}
     if(p&SCE_CTRL_CIRCLE){if(system_page==SYS_PLAYROOM)camera_close();move_zone(HOME);return;}
     if(system_page==SYS_STORE){
+        if(store_loading())return;
         if(store_focus>=2){
             if(p&SCE_CTRL_LEFT)store_focus=2;
             if(p&SCE_CTRL_RIGHT)store_focus=3;

@@ -1476,7 +1476,27 @@ static void home_draw(void){
 }
 #include "boot_manager.h"
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System"};
-static const int settings_icons[]={1,2,5,3,1,5};
+/* Keep settings_group indices unchanged; presentation order is independent. */
+#define SETTINGS_MENU_N 8
+static const int settings_map[SETTINGS_MENU_N]={6,1,7,2,3,4,5,0};
+static int settings_social_return;
+static const char *settings_menu_names[SETTINGS_MENU_N]={"Profile","Network","Notifications","Themes","Sound and Screen","Language","System","Health and safety"};
+static static void settings_menu_icon(int i,float x,float y){
+    if(i==0){if(profile==1&&avatar_tex)fit_art(avatar_tex,x-2,y-2,30,30,1);else glyph(I_USER,x,y,26,WHITE);return;}
+    if(i==2){ui_icon(1,x,y,26);return;}
+    if(i==6){ui_icon(5,x,y,26);return;}
+    if(i==7){glyph(I_INFO,x,y,26,WHITE);return;}
+    Glyph g={.x=x,.y=y+ui_y,.k=26.f/24,.color=opacity(WHITE)};
+    if(i==1||i==5){arc(&g,12,12,10,0,6.2831853f,32);for(int k=-1;k<=1;k++)stroke(&g,3,12+k*5,21,12+k*5);stroke(&g,12,2,12,22);arc(&g,12,12,5,0,6.2831853f,24);}
+    else if(i==3){rect_g(&g,2,4,20,15);float p[]={3,15,8,10,12,14,18,8,22,11};poly(&g,p,5,0);}
+    else if(i==4){float p[]={3,9,8,9,14,4,14,20,8,15,3,15};poly(&g,p,6,1);arc(&g,13,12,6,-.9f,.9f,12);arc(&g,13,12,9,-.9f,.9f,12);}
+    if(g.n){vita2d_color_vertex *v=vita2d_pool_memalign(g.n*sizeof(*v),sizeof(float));if(v){memcpy(v,g.v,g.n*sizeof(*v));vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,v,g.n);}}
+}
+static void settings_ref_footer(void){
+    box(0,480,960,1,C(157,203,255,66));
+    glyph(I_CIRCLE,48,487,17,LIGHT);glyph(I_CROSS,48,487,17,C(129,179,255,255));text(67,500,.76f,WHITE,"Enter");
+    glyph(I_CIRCLE,128,487,17,C(244,111,83,255));text(149,500,.76f,WHITE,"Back");user_footer(480);
+}
 static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,7};return n[g];}
 static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
@@ -1491,11 +1511,14 @@ static void setting_selection(float x,float y,float width){
     box(x,y,width,40,C(42,112,207,40));outline(x,y,width,40);
 }
 static void settings_draw(void){
-    page_title(zone==SETTINGS? "Settings":settings_groups[settings_group]);page_footer();
-    float x=144,base=91,w=670;
+    text(48,51,1.42f,WHITE,zone==SETTINGS?"Settings":settings_groups[settings_group]);box(0,62,960,1,C(157,203,255,66));settings_ref_footer();
+    float x=140,base=80,w=679;
     if(zone==SETTINGS){
-        setting_selection(x,base+settings_focus*43.f,w);
-        for(int i=0;i<6;i++)setting_line(x,base+i*43.f,w,settings_groups[i],NULL,settings_icons[i]);
+        float sy=base+settings_focus*43.f;
+        vita2d_set_clip_rectangle(137,77,830,466);vita2d_enable_clipping();
+        for(int i=0;i<SETTINGS_MENU_N;i++){float y=base+i*43.f;settings_menu_icon(i,x+9,y+7);text(x+47,y+28,.90f,WHITE,settings_menu_names[i]);box(x+43,y+42,w-43,1,C(150,199,255,70));}
+        box(x,sy,w,42,C(42,112,207,18));outline(x,sy,w,42);vita2d_disable_clipping();
+
     }else{
         int g=settings_group,n=settings_rows(g);x+=28.f*(1-smooth01(settings_age));
         char mv[32],sv[32];snprintf(mv,sizeof mv,"%d%%",music_volume);snprintf(sv,sizeof sv,"%d%%",sfx_volume);
@@ -1730,7 +1753,8 @@ static void move_zone(int z){
     if(z==LIBRARY&&zone!=LIBRARY)library_parent=zone==FUNCTIONS?FUNCTIONS:HOME;
     if(z==HOME&&zone==LOGIN){home_pos=1;news_scroll=0;footer_age=0;footer_mix=0;news_build();}
     if(z==SETTINGS_SUB){settings_item=0;sub_focus=0;settings_age=0;}
-    if(z==SETTINGS&&zone!=SETTINGS_SUB){setting=0;settings_focus=0;}
+    if(z==SETTINGS&&zone!=SETTINGS_SUB&&zone!=SOCIAL_PAGE){setting=0;settings_focus=0;}
+    if(z!=SOCIAL_PAGE&&z!=SETTINGS)settings_social_return=0;
     if(z==HOME||z==FUNCTIONS)home_sync();
     if(z!=LIBRARY)sort_open=0;
     zone=z;option_open=0;if(z==WELCOME)welcome_age=page_from==LOGIN?INTRO_END:8.2f;if(z==POWER_MENU)power_pos=0;music_update();if(z==LIBRARY&&page_from!=INFO_PAGE){cat_focus=1;lib_collapse=0;cat=(cat>APPLICATIONS&&cat!=FOLDERS)?ALL:cat;rebuild_library();lib_rail_focus=folder_cat_row();lib_select_x=lib_pos%LIB_COLS;lib_select_y=lib_pos/LIB_COLS;}
@@ -1813,7 +1837,7 @@ static void input(unsigned p){
         if(n>0){if(p&SCE_CTRL_DOWN){if(news_scroll+3<n)news_scroll+=3;else if(news_scroll/3<(n-1)/3)news_scroll=n-1;}else if(p&SCE_CTRL_UP)news_scroll=clamp(news_scroll-3,n-1);else if((p&SCE_CTRL_LEFT)&&news_scroll%3>0)news_scroll--;else if((p&SCE_CTRL_RIGHT)&&news_scroll%3<2&&news_scroll+1<n)news_scroll++;}
         return;
     }
-    if(p&SCE_CTRL_CIRCLE){if(zone==HOME)return;if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}if(zone==LIBRARY)move_zone(library_parent);else if(zone==SAFETY_MENU)move_zone(SETTINGS);else if(zone==SETTINGS_SUB)move_zone(SETTINGS);else if(zone==SETTINGS||zone==POWER_MENU||zone==SOCIAL_PAGE)move_zone(FUNCTIONS);else move_zone(HOME);return;}
+    if(p&SCE_CTRL_CIRCLE){if(zone==HOME)return;if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}if(zone==LIBRARY)move_zone(library_parent);else if(zone==SAFETY_MENU)move_zone(SETTINGS);else if(zone==SETTINGS_SUB)move_zone(SETTINGS);else if(zone==SOCIAL_PAGE&&settings_social_return){settings_social_return=0;move_zone(SETTINGS);}else if(zone==SETTINGS||zone==POWER_MENU||zone==SOCIAL_PAGE)move_zone(FUNCTIONS);else move_zone(HOME);return;}
     if(zone==SAFETY_MENU)return;
     if(zone==POWER_MENU){if(p&SCE_CTRL_UP)power_pos=clamp(power_pos-1,2);if(p&SCE_CTRL_DOWN)power_pos=clamp(power_pos+1,2);if(p&SCE_CTRL_CROSS){if(power_pos<2)move_zone(LOGIN);else {if(!ob_installed()||ob_flag(OB_EXIT)){sceIoRemove(OB_RETURN);running=0;}else snprintf(status,sizeof status,"Cannot disable automatic return");}}return;}
     if(zone==SOCIAL_PAGE){
@@ -1825,8 +1849,8 @@ static void input(unsigned p){
     }
     if(zone==SETTINGS){
         if(p&SCE_CTRL_UP)setting=clamp(setting-1,5);
-        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,5);
-        if(p&SCE_CTRL_CROSS){settings_group=setting;move_zone(SETTINGS_SUB);}return;
+        if(p&SCE_CTRL_DOWN)setting=clamp(setting+1,SETTINGS_MENU_N-1);
+        if(p&SCE_CTRL_CROSS){int g=settings_map[setting];if(g==6||g==7){settings_social_return=1;social_page=g==6?3:0;social_item=0;if(g==7)native_read_notices();move_zone(SOCIAL_PAGE);}else{settings_group=g;move_zone(SETTINGS_SUB);}}return;
     }
     if(zone==SETTINGS_SUB){
         int g=settings_group;
