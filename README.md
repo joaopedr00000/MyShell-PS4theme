@@ -1,3 +1,30 @@
+## VitaOrbis — compilar com os sons / building with sounds
+
+O launcher nativo está em `native/` (ID `ORBS00001`). O decodificador de áudio é compilado normalmente; as gravações são recursos opcionais. Use um ZIP local autorizado chamado `VitaOrbis-Sounds-00.30.zip`, com os caminhos abaixo na raiz, sem pasta extra.
+
+| Arquivo | Formato e finalidade |
+|---|---|
+| `audio/main.ogg` | Ogg Vorbis, música da home |
+| `audio/login.ogg` | Ogg Vorbis, música de login |
+| `audio/sfx/01.pcm` a `audio/sfx/11.pcm` | PCM mono, 48 kHz, signed 16-bit little-endian |
+| `extras/error.ogg` e `extras/startup.ogg` | Áudios opcionais dos easter eggs |
+
+O pacote de referência tem 15 arquivos extraídos sem conversão do VPK completo Build49. SHA-256 do ZIP: `30ddef9f1252a6f650d38bd07e22c4c44e0f34eb128fb00a16b55d33f1decf20`. O ZIP não está incluído no Git; mantenha sua cópia local e redistribua apenas gravações autorizadas. Não contém imagens, LiveArea nem animações .orb.
+
+Com VitaSDK, libvita2d e Python 3 instalados (Linux ou WSL), execute a partir da raiz:
+
+```sh
+cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j2
+python3 native/tools/package_sounds.py build/VitaOrbis.vpk VitaOrbis-Sounds-00.30.zip build/VitaOrbis-With-Sounds.vpk
+```
+
+O script valida os ZIPs e verifica que os 15 sons e todos os outros arquivos do VPK foram preservados byte por byte. Para manter também os recursos visuais privados, use como entrada um VPK completo já atualizado com o executável compilado; o VPK básico do CI não contém esses recursos. Instale a saída pelo VitaShell. As animações dos easter eggs exigem também os arquivos `extras/error.orb` e `extras/startup.orb` correspondentes.
+
+English: compile normally, then run the Python command above with your authorized local sound archive. The script preserves all non-audio resources and verifies the result. Do not publish third-party recordings without permission.
+
+---
+
 # MyShell PS4theme — experimental companion pack
 
 PS4-inspired personalization for the original MyShell launcher. [Build, install and native UI roadmap](docs/PS4_COMPANION.md). This repository does not contain the launcher source or a modified VPK.

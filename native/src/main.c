@@ -115,17 +115,37 @@ static int account_name_valid(const char *s,size_t n){
     for(size_t i=0;i<n;i++){unsigned char ch=s[i];if(!((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_'||ch=='-'))return 0;}
     return 1;
 }
+static int account_generic(const char *s,size_t n){
+    if(n<=4||strncasecmp(s,"user",4))return 0;
+    for(size_t i=4;i<n;i++)if(s[i]<'0'||s[i]>'9')return 0;
+    return 1;
+}
+/* id.dat is UTF-8 text; extract only the documented public OID field.
+   Never log or retain any other fields in the file. */
+static int account_oid(char *name){
+    FILE *f=fopen("ux0:/id.dat","rb");if(!f)return 0;
+    char line[256];int ok=0;
+    for(int i=0;i<32&&fgets(line,sizeof line,f);i++){
+        const char *s=line;
+        if(i==0&&(unsigned char)s[0]==0xef&&(unsigned char)s[1]==0xbb&&(unsigned char)s[2]==0xbf)s+=3;
+        if(strncmp(s,"OID=",4))continue;
+        s+=4;size_t n=strcspn(s,"\r\n");
+        if(account_name_valid(s,n)){memcpy(name,s,n);name[n]=0;ok=1;}break;
+    }
+    fclose(f);return ok;
+}
 static void account_name_local(void){
     char name[128]={0};
     int rc=sceRegMgrGetKeyStr("/CONFIG/SYSTEM","username",name,sizeof name);
     size_t n=strnlen(name,sizeof name);
-    if(rc>=0&&account_name_valid(name,n)){memcpy(player_name,name,n);player_name[n]=0;}
+    if(account_oid(player_name))return;
+    if(rc>=0&&account_name_valid(name,n)&&!account_generic(name,n)){memcpy(player_name,name,n);player_name[n]=0;}
 }
 static void account_name_psn(void){
     if(atomic_load(&account_name_ready))return;
     SceNpId id={0};int rc=sceNpManagerGetNpId(&id);
     const char *s=(const char*)id.onlineId.data;size_t n=strnlen(s,sizeof id.onlineId.data);
-    if(rc>=0&&account_name_valid(s,n)){memcpy(account_name_pending,s,n);account_name_pending[n]=0;atomic_store(&account_name_ready,1);}
+    if(rc>=0&&account_name_valid(s,n)&&!account_generic(s,n)){memcpy(account_name_pending,s,n);account_name_pending[n]=0;atomic_store(&account_name_ready,1);}
 }
 
 static int avatar_auto=1;
@@ -1113,6 +1133,7 @@ static int fetch_avatar(const char *url,const char *dest){return fetch_resource(
 
 static int avatar_worker(SceSize n,void *arg){
     (void)n;(void)arg;
+    if(sceSysmoduleLoadModule(SCE_SYSMODULE_NP)>=0)account_name_psn();
     if(decode_avatar(DATA "/avatar.png")){atomic_store(&avatar_result,2);return 0;}
     char url[520],cache[128];
     if(avatar_url(url,sizeof url)){snprintf(cache,sizeof cache,DATA "/avatar-%08X.png",url_hash(url));if(decode_avatar(cache)){atomic_store(&avatar_result,3);return 0;}}

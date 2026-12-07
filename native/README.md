@@ -146,3 +146,33 @@ Restore the exact 16-slot AppMgr query and LiveArea readiness check from build 4
 
 ## Native account display name
 Read /CONFIG/SYSTEM/username before drawing the UI, then prefer the validated public Online ID from sceNpManagerGetNpId when available. Login, home and profile share player_name. No credentials, account identifiers or names written to logs. Guest/New User remain local placeholders. PS-button interception and system-wide social integration remain separate research tasks.
+
+
+## VitaOrbis — compilar com os sons / building with sounds
+
+O launcher nativo está em `native/` (ID `ORBS00001`). O decodificador de áudio é compilado normalmente; as gravações são recursos opcionais. Use um ZIP local autorizado chamado `VitaOrbis-Sounds-00.30.zip`, com os caminhos abaixo na raiz, sem pasta extra.
+
+| Arquivo | Formato e finalidade |
+|---|---|
+| `audio/main.ogg` | Ogg Vorbis, música da home |
+| `audio/login.ogg` | Ogg Vorbis, música de login |
+| `audio/sfx/01.pcm` a `audio/sfx/11.pcm` | PCM mono, 48 kHz, signed 16-bit little-endian |
+| `extras/error.ogg` e `extras/startup.ogg` | Áudios opcionais dos easter eggs |
+
+O pacote de referência tem 15 arquivos extraídos sem conversão do VPK completo Build49. SHA-256 do ZIP: `30ddef9f1252a6f650d38bd07e22c4c44e0f34eb128fb00a16b55d33f1decf20`. O ZIP não está incluído no Git; mantenha sua cópia local e redistribua apenas gravações autorizadas. Não contém imagens, LiveArea nem animações .orb.
+
+Com VitaSDK, libvita2d e Python 3 instalados (Linux ou WSL), execute a partir da raiz:
+
+```sh
+cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j2
+python3 native/tools/package_sounds.py build/VitaOrbis.vpk VitaOrbis-Sounds-00.30.zip build/VitaOrbis-With-Sounds.vpk
+```
+
+O script valida os ZIPs e verifica que os 15 sons e todos os outros arquivos do VPK foram preservados byte por byte. Para manter também os recursos visuais privados, use como entrada um VPK completo já atualizado com o executável compilado; o VPK básico do CI não contém esses recursos. Instale a saída pelo VitaShell. As animações dos easter eggs exigem também os arquivos `extras/error.orb` e `extras/startup.orb` correspondentes.
+
+English: compile normally, then run the Python command above with your authorized local sound archive. The script preserves all non-audio resources and verifies the result. Do not publish third-party recordings without permission.
+
+
+## Account hotfix
+The account probe now runs independently in the avatar worker. Read only OID from ux0:/id.dat as local fallback; ignore synthetic userNNN registry names; prefer valid native PSN Online ID when available. No new social-service initialization, no account values logged. Hardware verification pending.
