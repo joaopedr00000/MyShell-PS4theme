@@ -1655,12 +1655,16 @@ static void list_draw(void){
         if(lib_count>LIB_COLS*3){float rows=(lib_count+LIB_COLS-1)/LIB_COLS;float visible=fminf(rows,(544-y0)/rstep);float thumb=(544-y0)*visible/rows;
             box(900,y0,1,544-y0,C(190,220,255,55));box(900,y0+fminf((544-y0)-thumb,scrolled/rstep/rows*(544-y0)),1,thumb,C(220,240,255,190));}
         if(sort_open){
-            box(0,0,960,544,C(0,10,38,84));
-            gradient(642,78,292,194,C(9,35,80,250),C(3,17,47,250));
-            text(655,100,.75f,LIGHT,"Sort by");
-            for(int i=0;i<4;i++){float yy=110+i*38;
-                if(i==sort_choice){box(650,yy,276,35,C(42,112,207,100));outline(650,yy,276,35);}
-                text(663,yy+24,.76f,WHITE,sort_names[i]);
+            /* Dropdown shares the selector's horizontal bounds (520..890).
+               Its top is the selector's bottom (106), never over the selector. */
+            const float sx=520,sy=106,sw=370,sh=194;
+            gradient(sx,sy,sw,sh,C(9,35,80,250),C(3,17,47,250));
+            box(sx,sy,1,sh,edge);box(sx+sw-1,sy,1,sh,edge);
+            box(sx,sy+sh-1,sw,1,edge);
+            text(sx+13,sy+22,.75f,LIGHT,"Sort by");
+            for(int i=0;i<4;i++){float yy=sy+32+i*38;
+                if(i==sort_choice){box(sx+8,yy,sw-16,35,C(42,112,207,100));outline(sx+8,yy,sw-16,35);}
+                text(sx+21,yy+24,.76f,WHITE,sort_names[i]);
             }
         }
     }
