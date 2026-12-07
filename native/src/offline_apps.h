@@ -61,7 +61,8 @@ static int store_loading(void){return store_age()<5.8f;}
 static void store_rebuild(void){store_count=0;system_pos=0;store_top=0;}
 static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=store_top=0;store_entered=ticks();store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 static void store_header(void){
-    gradient(0,0,960,80,C(0,0,15,240),C(0,0,30,0));
+    if(store_loading())gradient(0,0,960,80,C(0,0,15,240),C(0,0,30,0));
+    else gradient(225,0,735,80,C(0,0,15,240),C(0,0,30,0));
     ui_icon(15,49,27,17);text(71,45,.89f,WHITE,"PlayStation™Store");
     Glyph g={.x=264,.y=30+ui_y,.k=.70f,.color=opacity(WHITE)};
     arc(&g,9,9,7,0,6.2831853f,20);stroke(&g,14,14,22,22);
@@ -87,15 +88,20 @@ static void store_wait(float age){
 static void offline_draw(void){
     if(system_page==SYS_STORE){
         float age=store_age();
-        if(age>=3.7f)store_header();
-        if(age<5.8f){store_wait(age);return;}
+        if(age<5.8f){if(age>=3.7f)store_header();store_wait(age);return;}
         float a=ui_alpha;ui_alpha*=smooth01((age-5.8f)/.28f);
-        /* The visible rail starts at y=146 and is 225px wide; the promotional game row is omitted. */
-        gradient(0,79,225,465,C(1,8,44,12),C(1,3,28,245));
-        box(0,146,225,398,C(0,2,28,195));
+        /* Measured from the user's 10.8s reference at 960x540.
+           Opaque navy rail, not a transparent near-black overlay. */
+        gradient(0,0,225,75,C(0,23,102,255),C(0,51,180,255));
+        gradient(0,75,225,71,C(0,51,180,255),C(0,24,110,255));
+        gradient(0,146,225,54,C(0,16,89,255),C(0,5,58,255));
+        gradient(0,200,225,40,C(0,5,58,255),C(0,2,53,255));
+        gradient(0,240,225,304,C(0,2,53,255),C(0,0,51,255));
+        ui_alpha=a;store_header();
+        ui_alpha=a*smooth01((age-5.8f)/.28f);
         for(int i=0;i<STORE_TABS;i++){
             float y=store_rows[i];int focus=i==store_filter&&store_focus==0;
-            if(focus){gradient(0,y,225,35,C(184,201,226,255),C(148,171,205,255));box(0,y,225,1,WHITE);box(0,y+34,225,1,C(219,236,255,255));}
+            if(focus){gradient(0,y,225,35,C(175,191,226,255),C(171,189,217,255));box(0,y,225,1,WHITE);box(0,y+34,225,1,C(219,236,255,255));}
             text(49,y+23,.80f,focus?C(12,19,32,255):WHITE,store_tabs[i]);
         }
         box(49,268,156,1,C(205,216,232,120));box(49,338,156,1,C(205,216,232,120));box(49,443,156,1,C(205,216,232,120));
