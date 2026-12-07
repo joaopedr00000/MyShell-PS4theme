@@ -1096,7 +1096,8 @@ static atomic_int avatar_net_stage,avatar_net_rc;
 static int avatar_step(int stage,int rc){atomic_store(&avatar_net_stage,stage);atomic_store(&avatar_net_rc,rc);return rc;}
 static atomic_int meta_net_stage,meta_net_rc;
 static int metadata_step(int stage,int rc){atomic_store(&meta_net_stage,stage);atomic_store(&meta_net_rc,rc);return rc;}
-static int fetch_resource(const char *url,const char *dest,atomic_int *cancel,size_t limit,int avatar){
+static atomic_flag http_lock=ATOMIC_FLAG_INIT;
+static int fetch_resource_inner(const char *url,const char *dest,atomic_int *cancel,size_t limit,int avatar){
     int ni=0,si=0,hi=0,t=-1,c=-1,r=-1,result=-10;
     void *mem=malloc(1024*1024);FILE *f=NULL;
     if(!mem)return -11;
@@ -1144,6 +1145,11 @@ done:
     if(result!=0)sceIoRemove(dest);
     return result;
     #undef NETSTEP
+}
+static int fetch_resource(const char *url,const char *dest,atomic_int *cancel,size_t limit,int avatar){
+    while(atomic_flag_test_and_set(&http_lock)){if(atomic_load(cancel))return -13;sceKernelDelayThread(20000);}
+    int rc=atomic_load(cancel)?-13:fetch_resource_inner(url,dest,cancel,limit,avatar);
+    atomic_flag_clear(&http_lock);return rc;
 }
 static int fetch_avatar(const char *url,const char *dest){return fetch_resource(url,dest,&avatar_cancel,512*1024,1);}
 
@@ -1283,6 +1289,7 @@ static void draw_home_footer(void){
     }
     ui_alpha=a;
 }
+static long long trophy_home_total=-1;
 static void topbar(void){
     char clock[32]="--:--";time_t now=time(NULL);struct tm *tm=localtime(&now);
     if(tm)strftime(clock,sizeof clock,"%H:%M",tm);
@@ -1293,7 +1300,8 @@ static void topbar(void){
     if(profile==1&&atomic_load(&social_ready)>0&&atomic_load(&social_state)==3)ui_icon(7,401,32,9);
     if(profile==1&&avatar_tex)fit_art(avatar_tex,415,19,30,30,1);else glyph(I_USER,415,23,25,WHITE);
     text(451,44,.76,WHITE,profile==2?"Guest":profile==0?"New User":player_name);
-    ui_icon(4,638,21,28);
+    ui_icon(4,650,25,22);
+    if(profile==1&&trophy_home_total>=0){char total[32];snprintf(total,sizeof total,"%lld",trophy_home_total);text(677,44,.68f,WHITE,total);}
 
     text(842,44,1,WHITE,clock);
 }
@@ -1507,14 +1515,14 @@ static void news_preview(void){
     int first=expanded?(news_scroll/3)*3:0;
     vita2d_set_clip_rectangle(0,(int)(top+ui_y),960,520);vita2d_enable_clipping();
     for(int i=first;i<n&&i<first+(expanded?6:3);i++){
-        int k=i,ix=-1,icon=8;const char *title="",*detail="";
+        int k=i,ix=-1,icon=8;const char *title="",*detail="",*trophy_id=NULL;
         if(k<install_count){ix=install_items[k];title=apps[ix].name;detail="Recently installed";}
-        else if((k-=install_count)<earned_count){title=earned_recent[k].title;detail=earned_recent[k].desc;icon=4;}
+        else if((k-=install_count)<earned_count){title=earned_recent[k].title;detail=earned_recent[k].desc;icon=4;trophy_id=earned_recent[k].npid;}
         else if((k-=earned_count)<news_count){ix=news_items[k];title=apps[ix].name;detail="Recently used";}
         else {k-=news_count;title=notices[k].title;detail=notices[k].desc;icon=1;}
         float x=72+((i-first)%3)*280,y=top+((i-first)/3)*113;
         box(x,y,263,104,C(18,65,150,108));
-        vita2d_texture *tex=ix>=0?icon_for(ix):NULL;
+        vita2d_texture *tex=ix>=0?icon_for(ix):trophy_id?trophy_art_texture(trophy_id):NULL;
         if(tex)fit_art(tex,x+8,y+8,80,80,1);else ui_icon(icon,x+23,y+28,44);
         native_fit(x+98,y+31,155,.73f,WHITE,title);
         native_fit(x+98,y+56,155,.60f,LIGHT,detail);
@@ -1797,7 +1805,7 @@ int main(void){
     welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();
     scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     sceIoRemove(OB_EXIT);if(ob_take_return()){home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
-    start_loader();load_effects();avatar_start();meta_start();gallery_start();music_start();int last_music=-1,last_track=-1;
+    start_loader();load_effects();avatar_start();meta_start();trophy_art_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
     unsigned frames=0,slow=0;last_flush=prev;
@@ -1844,7 +1852,7 @@ int main(void){
         else if(oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||osi!=settings_item||oss!=social_item||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume||oo!=option_open||oop!=option_pos)cue(oz==LOGIN?4:(oz==SETTINGS||oz==SETTINGS_SUB)?8:1);
         if(!running)break;
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
-        avatar_poll();social_poll();meta_poll();gallery_poll();offline_poll();egg_tick();update_layout();prepare_art();
+        avatar_poll();social_poll();meta_poll();trophy_art_poll();gallery_poll();offline_poll();egg_tick();update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt;
         vita2d_start_drawing();vita2d_clear_screen();backdrop(scene_time);
         float art_alpha=draw_art_layers();
@@ -1897,7 +1905,7 @@ int main(void){
         }
         if(now-last_flush>=1000000){flush_log();last_flush=now;}
     }
-    egg_finish();offline_shutdown();gallery_shutdown();music_shutdown();free_effects();stop_loader();social_shutdown();meta_shutdown();avatar_shutdown();
+    egg_finish();offline_shutdown();gallery_shutdown();music_shutdown();free_effects();stop_loader();trophy_art_shutdown();social_shutdown();meta_shutdown();avatar_shutdown();
     log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
     clear_icons();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
 }

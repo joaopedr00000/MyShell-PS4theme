@@ -1,10 +1,12 @@
 #pragma once
 /* Read-only native snapshots. Never log private messages or names. */
 #define SYSTEM_LIMIT 100
-typedef struct {char title[160],desc[160],date[48];int progress,earned,total,p,g,s,b;} NativeRow;
+typedef struct {char title[160],desc[160],date[48],npid[24];int progress,earned,total,p,g,s,b;} NativeRow;
 static NativeRow notices[SYSTEM_LIMIT],trophies[SYSTEM_LIMIT],earned_recent[8];
 static int notice_count,trophy_count,earned_count,notice_ok,trophy_ok,earned_ok;
 static int community_notice;
+static char trophy_root[80];
+#include "trophy_art.h"
 static const char *sql_text(sqlite3_stmt *q,int c){const unsigned char *v=sqlite3_column_text(q,c);return v?(const char*)v:"";}
 static int sql_number(sqlite3_stmt *q,int c){return atoi(sql_text(q,c));}
 static void native_read_notices(void){
@@ -36,19 +38,34 @@ static sqlite3 *trophy_open(void){
         SceIoStat st;memset(&st,0,sizeof st);int sr=sceIoGetstat(paths[i],&st);
         sqlite3 *db=NULL;int rc=sqlite3_open_v2(paths[i],&db,SQLITE_OPEN_READONLY,NULL);
         log_event("trophy db path=%s stat=%08X size=%llu open=%d",paths[i],(unsigned)sr,(unsigned long long)(sr>=0?st.st_size:0),rc);
-        if(rc==SQLITE_OK&&db)return db;
+        if(rc==SQLITE_OK&&db){snprintf(trophy_root,sizeof trophy_root,"%s",i==2?"ux0:/user/00/trophy":"ur0:/user/00/trophy");return db;}
         if(db){log_event("trophy db error=%s",sqlite3_errmsg(db));sqlite3_close(db);}
     }return NULL;
 }
 static void native_read_trophies(void){
-    trophy_count=earned_count=trophy_ok=earned_ok=0;
+    trophy_count=earned_count=trophy_ok=earned_ok=0;trophy_home_total=-1;trophy_root[0]=0;
     if(!system_sqlite_ready()){log_event("trophy sqlite init failed");return;}
     sqlite3 *db=trophy_open();if(!db)return;
     sqlite3_stmt *q=NULL;
+    /* Full DB aggregate, independent of the 100-row display cap. */
+    const char *totals[]={
+        "SELECT COALESCE(SUM(unlocked_trophy_num),0) FROM tbl_trophy_title WHERE status=0",
+        "SELECT COUNT(*) FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND t.status=0"
+    };
+    for(int i=0;i<2;i++){
+        int trc=sqlite3_prepare_v2(db,totals[i],-1,&q,NULL);
+        if(trc==SQLITE_OK&&(trc=sqlite3_step(q))==SQLITE_ROW){
+            const char *v=sql_text(q,0);char *end=NULL;errno=0;long long val=strtoll(v,&end,10);
+            if(*v&&end&&!*end&&!errno&&val>=0)trophy_home_total=val;
+        }
+        if(q)sqlite3_finalize(q);q=NULL;
+        if(trophy_home_total>=0)break;
+    }
+    log_event("trophy aggregate available=%d total=%lld",trophy_home_total>=0,trophy_home_total);
     const char *queries[]={
-        "SELECT title,progress,unlocked_trophy_num,trophy_num,unlocked_platinum_num,unlocked_gold_num,unlocked_silver_num,unlocked_bronze_num FROM tbl_trophy_title WHERE status=0 ORDER BY title LIMIT 100",
-        "SELECT t.title,0,0,0,0,0,0,0 FROM tbl_trophy_title t WHERE t.status=0 ORDER BY t.title LIMIT 100",
-        "SELECT t.title,0,0,0,0,0,0,0 FROM tbl_trophy_title t ORDER BY t.title LIMIT 100"
+        "SELECT title,progress,unlocked_trophy_num,trophy_num,unlocked_platinum_num,unlocked_gold_num,unlocked_silver_num,unlocked_bronze_num,npcommid FROM tbl_trophy_title WHERE status=0 ORDER BY title LIMIT 100",
+        "SELECT t.title,0,0,0,0,0,0,0,t.npcommid FROM tbl_trophy_title t WHERE t.status=0 ORDER BY t.title LIMIT 100",
+        "SELECT t.title,0,0,0,0,0,0,0,t.npcommid FROM tbl_trophy_title t ORDER BY t.title LIMIT 100"
     };
     int rc=-1,mode=-1;
     for(int i=0;i<3;i++){
@@ -62,6 +79,7 @@ static void native_read_trophies(void){
             if(!*sql_text(q,0))continue;
             NativeRow *r=&trophies[trophy_count++];memset(r,0,sizeof *r);
             snprintf(r->title,sizeof r->title,"%s",sql_text(q,0));
+            trophy_id_copy(r->npid,sql_text(q,8));
             if(mode==0){
                 r->progress=sql_number(q,1);r->earned=sql_number(q,2);r->total=sql_number(q,3);
                 r->p=sql_number(q,4);r->g=sql_number(q,5);r->s=sql_number(q,6);r->b=sql_number(q,7);
@@ -73,8 +91,8 @@ static void native_read_trophies(void){
     if(q)sqlite3_finalize(q);q=NULL;if(!trophy_ok)trophy_count=0;
     if(mode!=0||!trophy_ok){trophy_schema(db,"tbl_trophy_title");trophy_schema(db,"tbl_trophy_flag");}
     const char *recent[]={
-        "SELECT f.title,t.title,f.time_unlocked FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND t.status=0 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8",
-        "SELECT f.title,t.title,f.time_unlocked FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8"
+        "SELECT f.title,t.title,f.time_unlocked,t.npcommid FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND t.status=0 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8",
+        "SELECT f.title,t.title,f.time_unlocked,t.npcommid FROM tbl_trophy_flag f JOIN tbl_trophy_title t ON t.id=f.title_id WHERE f.unlocked=1 AND f.time_unlocked IS NOT NULL AND trim(CAST(f.time_unlocked AS TEXT)) NOT IN ('','0') AND CAST(f.time_unlocked AS TEXT) NOT LIKE '0001-%' ORDER BY f.time_unlocked DESC LIMIT 8"
     };
     int recent_mode=-1;
     for(int i=0;i<2;i++){
@@ -84,7 +102,7 @@ static void native_read_trophies(void){
     if(recent_mode>=0){
         while(earned_count<8&&(rc=sqlite3_step(q))==SQLITE_ROW){
             NativeRow *r=&earned_recent[earned_count++];memset(r,0,sizeof *r);
-            snprintf(r->title,sizeof r->title,"%s",sql_text(q,0));snprintf(r->desc,sizeof r->desc,"%s",sql_text(q,1));snprintf(r->date,sizeof r->date,"%s",sql_text(q,2));
+            snprintf(r->title,sizeof r->title,"%s",sql_text(q,0));snprintf(r->desc,sizeof r->desc,"%s",sql_text(q,1));snprintf(r->date,sizeof r->date,"%s",sql_text(q,2));trophy_id_copy(r->npid,sql_text(q,3));
         }
         earned_ok=rc==101||earned_count==8;
     }else trophy_schema(db,"tbl_trophy_flag");
@@ -120,7 +138,8 @@ static void native_social_draw(void){
     for(int i=top;i<n&&i<top+6;i++){
         float y=101+(i-top)*61;
         box(x,y,w,57,C(34,91,176,85));if(i==social_item)outline(x,y,w,57);
-        ui_icon(social_page==0?1:social_page==1?2:4,x+8,y+11,31);
+        vita2d_texture *cover=social_page==4?trophy_art_texture(trophies[i].npid):NULL;
+        if(cover)fit_art(cover,x+5,y+4,43,49,0);else ui_icon(social_page==0?1:social_page==1?2:4,x+8,y+11,31);
         if(social_page==1){native_fit(x+53,y+34,w-70,.89f,WHITE,friend_names[i]);continue;}
         NativeRow *r=social_page==0?&notices[i]:&trophies[i];
         native_fit(x+53,y+21,social_page==0?w-70:430,.81f,WHITE,r->title);
