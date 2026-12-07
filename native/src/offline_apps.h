@@ -51,42 +51,28 @@ static void offline_poll(void){
 static void offline_shutdown(void){camera_close();}
 /* Store-only layout, based on the supplied PS4 footage at 05:44 and 06:07.
    Focus: 0 side rail, 1 catalog, 2 Search, 3 Cart. No remote services. */
-static const char *store_tabs[]={"Featured","What's Hot","Deals","PS Plus","PS Now","Games","Add-Ons","Applications","Homebrew"};
-#define STORE_TABS 9
-static void store_rebuild(void){
-    store_count=0;system_pos=0;
-    if(store_filter==2||store_filter==3||store_filter==4||store_filter==6)return;
-    for(int i=0;i<count;i++)if(store_filter==5?apps[i].kind==GAMES:store_filter==7?apps[i].kind==APPLICATIONS:store_filter==8?apps[i].homebrew:1)store_items[store_count++]=i;
-}
-static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=0;store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
+static const char *store_tabs[]={"Featured","What's Hot","Deals","PS Plus","PS Now","Games","Add-Ons","Just for You","Movies & TV","Apps","Free","PS Music","Library","My Videos","Redeem Codes","Payment Methods"};
+#define STORE_TABS 16
+static int store_top;
+static void store_rebuild(void){store_count=0;system_pos=0;if(store_filter<store_top)store_top=store_filter;if(store_filter>=store_top+11)store_top=store_filter-10;}
+static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=store_top=0;store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 static void offline_draw(void){
     if(system_page==SYS_STORE){
-        gradient(0,0,960,70,C(2,11,45,240),C(2,11,45,0));
-        ui_icon(15,47,28,20);text(73,45,.90f,WHITE,"PlayStation Store");
-        text(270,45,.88f,WHITE,"Search");text(386,45,.88f,WHITE,"Cart");
-        if(store_focus==2)outline(252,22,102,32);
-        if(store_focus==3)outline(373,22,80,32);
-        int rail=store_focus==0;
-        if(rail){
-            box(0,82,225,462,C(2,7,39,220));
-            for(int i=0;i<STORE_TABS;i++){float y=145+i*38.f;
-                if(i==store_filter)box(0,y,223,32,C(203,216,234,255));
-                text(49,y+22,.78f,i==store_filter?C(12,24,45,255):WHITE,store_tabs[i]);}
+        gradient(0,0,960,62,C(1,12,44,235),C(1,12,44,0));
+        ui_icon(15,49,19,18);text(73,34,.78f,WHITE,"PlayStation Store");
+        text(266,34,.78f,WHITE,"Search");text(360,34,.78f,WHITE,"Cart");
+        if(store_focus==2)outline(252,11,95,31);
+        if(store_focus==3)outline(350,11,76,31);
+        box(0,79,224,465,C(2,7,39,226));
+        for(int i=store_top;i<STORE_TABS&&i<store_top+11;i++){
+            float y=101+(i-store_top)*38;
+            if(i==store_filter&&store_focus==0)box(0,y,224,32,C(211,224,241,255));
+            text(46,y+21,.73f,i==store_filter&&store_focus==0?C(12,24,45,255):WHITE,store_tabs[i]);
         }
-        float start=rail?239.f:100.f,sz=rail?169.f:194.f,step=sz+9.f;
-        text(start,93,.86f,WHITE,store_filter==0?"New Games":store_tabs[store_filter]);
-        if(store_focus==3){text(105,151,.85f,LIGHT,"Your cart is empty.");return;}
-        if(!store_count){text(start,150,.82f,LIGHT,"No content available offline.");return;}
-        int first=(system_pos/8)*8;
-        for(int i=first;i<store_count&&i<first+8;i++){
-            int ix=store_items[i];float x=start+((i-first)%4)*step,y=113+((i-first)/4)*(sz+9.f);
-            box(x,y,sz,sz,C(13,64,140,210));vita2d_texture *t=icon_for(ix);if(t)fit_art(t,x,y,sz,sz,1);else ui_icon(15,x+sz*.25f,y+sz*.20f,sz*.5f);
-            gradient(x,y+sz-38,sz,38,C(0,0,0,0),C(0,0,0,210));
-            char name[128];snprintf(name,sizeof name,"%s",apps[ix].name);while(strlen(name)>0&&vita2d_pgf_text_width(font,.68f,name)>sz-12){size_t n=strlen(name);do{n--;}while(n&&((unsigned char)name[n]&0xc0)==0x80);name[n]=0;}
-            text(x+6,y+sz-9,.68f,WHITE,name);
-            if(store_focus==1&&i==system_pos)outline(x,y,sz,sz);
-        }
-        text(785,45,.60f,LIGHT,"Offline catalog");return;
+        if(store_focus==3)centered(594,228,.86f,WHITE,"Store service unavailable");
+        else if(store_focus==2)centered(594,228,.86f,WHITE,"Search");
+        else {text(250,100,.88f,WHITE,store_tabs[store_filter]);centered(594,236,.87f,LIGHT,"Store service unavailable");}
+        text(780,514,.58f,LIGHT,"Offline");return;
     }
     if(system_page==SYS_BROWSER){browser_draw();return;}
     box(0,0,960,544,C(0,0,0,255));if(cam_tex)fit_art(cam_tex,0,0,960,544,1);
