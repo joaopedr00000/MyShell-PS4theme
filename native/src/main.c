@@ -1481,7 +1481,7 @@ static const char *settings_groups[]={"Health and safety","Network","Themes","So
 static const int settings_map[SETTINGS_MENU_N]={6,1,7,2,3,4,5,0};
 static int settings_social_return;
 static const char *settings_menu_names[SETTINGS_MENU_N]={"Profile","Network","Notifications","Themes","Sound and Screen","Language","System","Health and safety"};
-static static void settings_menu_icon(int i,float x,float y){
+static void settings_menu_icon(int i,float x,float y){
     if(i==0){if(profile==1&&avatar_tex)fit_art(avatar_tex,x-2,y-2,30,30,1);else glyph(I_USER,x,y,26,WHITE);return;}
     if(i==2){ui_icon(1,x,y,26);return;}
     if(i==6){ui_icon(5,x,y,26);return;}
