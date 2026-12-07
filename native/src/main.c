@@ -1859,7 +1859,7 @@ static void input(unsigned p){
     if(zone==LIBRARY&&!option_open&&((p&SCE_CTRL_TRIANGLE)||(!cat_focus&&lib_pos<LIB_COLS&&(p&SCE_CTRL_UP)))){sort_choice=lib_sort;sort_open=1;return;}
     if(option_open){
         if(p&(SCE_CTRL_CIRCLE|SCE_CTRL_START)){option_open=0;return;}
-        if(p&SCE_CTRL_UP)option_pos=clamp(option_pos-1,6);
+        if(p&SCE_CTRL_UP)option_pos=clamp(option_pos-1,7);
         if(p&SCE_CTRL_DOWN)option_pos=clamp(option_pos+1,7);
         if(p&SCE_CTRL_CROSS){option_open=0;if(option_app<0||option_app>=count)return;
             if(option_pos==0){selected=option_app;launch();}
@@ -1877,7 +1877,7 @@ static void input(unsigned p){
     if(zone==LOGIN){
         if(p&SCE_CTRL_LEFT)profile=clamp(profile-1,2);
         if(p&SCE_CTRL_RIGHT)profile=clamp(profile+1,2);
-        if(p&SCE_CTRL_CROSS){ob_save_profile();move_zone(HOME);}
+        if(p&SCE_CTRL_CROSS){if(profile==0){ref_open(102);return;}ob_save_profile();move_zone(HOME);}
         if(p&SCE_CTRL_CIRCLE)move_zone(WELCOME);
         return;
     }
