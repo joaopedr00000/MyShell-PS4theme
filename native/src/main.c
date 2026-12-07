@@ -1517,13 +1517,25 @@ static void news_art_wanted(unsigned char *keep,int *queue,int *n){
         if(ix>=0&&ix<count&&!keep[ix]){keep[ix]=1;if(*n<24)queue[(*n)++]=ix;}
     }
 }
+/* UTF-8-safe word wrap, retaining complete title where it fits in two lines. */
+static void news_wrap(float x,float y,float width,float scale,unsigned color,const char *value,int lines){
+    const char *p=tr(value);for(int line=0;line<lines&&*p;line++){
+        char b[160];size_t n=strlen(p);if(n>=sizeof b)n=sizeof b-1;
+        while(n&&((unsigned char)p[n]&0xc0)==0x80)n--;memcpy(b,p,n);b[n]=0;
+        while(n&&vita2d_pgf_text_width(font,scale,b)>width){do{n--;}while(n&&((unsigned char)b[n]&0xc0)==0x80);b[n]=0;}
+        if(!n)break;
+        if(p[n]&&line+1<lines&&p[n]!=' '){size_t cut=n;while(cut&&b[cut-1]!=' ')cut--;if(cut){n=cut;b[n]=0;}}
+        if(p[n]&&line+1==lines){while(n+4>=sizeof b||(snprintf(b+n,sizeof b-n,"..."),vita2d_pgf_text_width(font,scale,b)>width)){if(!n)break;do{n--;}while(n&&((unsigned char)p[n]&0xc0)==0x80);b[n]=0;}snprintf(b+n,sizeof b-n,"...");}
+        text(x,y+line*16,scale,color,b);p+=n;while(*p==' ')p++;
+    }
+}
 static void news_preview(void){
     int n=news_activity_count();if(!n)return;
     float a=ui_alpha;ui_alpha*=smooth01(focus_age/.20f);
     int expanded=zone==DETAILS;
     float top=fmaxf(120,content_y+tile_size[home_pos]+49);
     int first=expanded?(news_scroll/3)*3:0;if(first>=3)first-=3;
-    vita2d_set_clip_rectangle(0,(int)(top+ui_y),960,520);vita2d_enable_clipping();
+    vita2d_set_clip_rectangle(0,(int)floorf(top+ui_y)-3,960,520);vita2d_enable_clipping();
     for(int i=first;i<n&&i<first+(expanded?6:3);i++){
         int k=i,ix=-1,icon=8;const char *title="",*detail="",*trophy_id=NULL;
         if(k<install_count){ix=install_items[k];title=apps[ix].name;detail="Recently installed";}
@@ -1534,8 +1546,8 @@ static void news_preview(void){
         box(x,y,263,104,C(18,65,150,108));
         vita2d_texture *tex=ix>=0?icon_for(ix):trophy_id?trophy_art_texture(trophy_id):NULL;
         if(tex)fit_art(tex,x+8,y+8,80,80,1);else ui_icon(icon,x+23,y+28,44);
-        native_fit(x+98,y+31,155,.73f,WHITE,title);
-        native_fit(x+98,y+56,155,.60f,LIGHT,detail);
+        news_wrap(x+98,y+29,155,.73f,WHITE,title,2);
+        news_wrap(x+98,y+66,155,.60f,LIGHT,detail,2);
         if(expanded&&i==news_scroll)outline(x,y,263,104);
     }
     vita2d_disable_clipping();ui_alpha=a;
@@ -1583,12 +1595,26 @@ static void list_draw(void){
         /* Search is not drawn as a dead control; purchased/PS Plus not shown without native entitlements. */
         box(79,157,24+129*(1-collapse),1,C(143,190,245,100));
         for(int i=0;i<3;i++){float y=162+i*42;float sz=i==cat?31:23;library_symbol(i,91-sz/2,y+21-sz/2,sz,i==cat?WHITE:LIGHT);}
-        const char *sortlabel=tr(sort_names[lib_sort]);box(520,74,369,31,C(7,42,110,110));outline(520,74,369,31);
-        if(!cat_focus)glyph(I_TRIANGLE,526,77,11,C(72,216,190,255));
-        text(548,96,.77f,WHITE,sortlabel);glyph(I_DOWN,868,83,14,LIGHT);
+        const char *sortlabel=tr(sort_names[lib_sort]);
+        /* 09:04.3: passive dropdown border is one pixel, not focus outline. */
+        box(520,74,369,32,C(0,13,75,160));
+        unsigned edge=C(156,200,250,180);
+        box(520,74,369,1,edge);box(520,105,369,1,edge);box(520,75,1,30,edge);box(888,75,1,30,edge);
+        if(!cat_focus){
+            box(521,75,17,11,C(0,13,56,200));box(521,85,18,1,edge);box(538,75,1,11,edge);
+            glyph(I_TRIANGLE,525,76,8,C(72,216,190,255));
+        }
+        text(548,95,.77f,WHITE,sortlabel);glyph(I_DOWN,868,83,12,LIGHT);
         float y0=125.f,scrolled=lib_scroll/LIB_STEP*rstep;
-        vita2d_set_clip_rectangle((int)gx-3,122,895,544);vita2d_enable_clipping();
-        int first=(int)(lib_scroll/LIB_STEP);if(first<0)first=0;
+        /* Keep the focused card fully inside the clip even while the rail
+           animates and the logical selection changes faster than scroll. */
+        if(!cat_focus&&lib_count){
+            float focus_top=(lib_pos/LIB_COLS)*rstep;
+            scrolled=fmaxf(scrolled,focus_top+ih+2-(542-y0));
+            scrolled=fminf(scrolled,focus_top);scrolled=fmaxf(0,scrolled);
+        }
+        vita2d_set_clip_rectangle((int)floorf(gx)-3,122,895,544);vita2d_enable_clipping();
+        int first=(int)floorf(scrolled/rstep);if(first<0)first=0;
         for(int i=first*LIB_COLS;i<lib_count&&i<(first+LIB_ROWS+2)*LIB_COLS;i++){
             int ix=lib_items[i],col=i%LIB_COLS,row=i/LIB_COLS;
             float x=gx+col*step,y=y0+row*rstep-scrolled;
@@ -1604,10 +1630,10 @@ static void list_draw(void){
                 text(x+ih+4,y+15+line*16,fs,WHITE,buf);p+=n;while(*p==' ')p++;
             }
         }
-        if(!cat_focus&&lib_count)outline(gx+lib_select_x*step,y0+lib_select_y*rstep-scrolled,cw,ih);
+        if(!cat_focus&&lib_count)outline(gx+(lib_pos%LIB_COLS)*step,y0+(lib_pos/LIB_COLS)*rstep-scrolled,cw,ih);
         vita2d_disable_clipping();
         if(lib_count>LIB_COLS*3){float rows=(lib_count+LIB_COLS-1)/LIB_COLS;float visible=fminf(rows,(544-y0)/rstep);float thumb=(544-y0)*visible/rows;
-            box(900,y0,1,544-y0,C(190,220,255,55));box(900,y0+fminf((544-y0)-thumb,lib_scroll/LIB_STEP/rows*(544-y0)),1,thumb,C(220,240,255,190));}
+            box(900,y0,1,544-y0,C(190,220,255,55));box(900,y0+fminf((544-y0)-thumb,scrolled/rstep/rows*(544-y0)),1,thumb,C(220,240,255,190));}
         if(sort_open){
             box(0,0,960,544,C(0,10,38,84));
             gradient(642,78,292,194,C(9,35,80,250),C(3,17,47,250));
