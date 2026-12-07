@@ -22,7 +22,6 @@ static int loop(SceSize n,void *arg){
     note("VitaOrbisBoot started");
     while(!stop){
         sceKernelDelayThread(250000);unsigned b=held();
-        if((b&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))==(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))session_off=1;
         if(exists(DIR "/boot.disabled")||session_off)continue;
         int explicit_exit=exists(DIR "/boot.exit");
         if(explicit_exit){armed=waiting=returning=0;tracked_pid=-1;stable=0;seen_orbis=0;}
@@ -44,6 +43,7 @@ static int loop(SceSize n,void *arg){
         /* If Orbis itself was closed/crashed, never relaunch it blindly. */
         if(seen_orbis&&tracked_pid<0){if(++stable>=12){armed=0;stable=0;}continue;}
         if(++stable<4)continue;stable=0;
+        if((b&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))==(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){session_off=1;note("redirects disabled for this session");continue;}
         if(b&SCE_CTRL_SELECT){armed=0;note("redirect skipped");continue;}
         if(!exists("ux0:app/" TITLE "/eboot.bin")||exists(DIR "/boot.exit")){armed=0;continue;}
         if(returning&&exists(DIR "/boot.profile"))mark(DIR "/boot.return");else sceIoRemove(DIR "/boot.return");
