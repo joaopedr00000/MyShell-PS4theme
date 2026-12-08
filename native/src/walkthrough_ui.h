@@ -82,9 +82,7 @@ static int social_rail_icon(int p,int k){
 }
 static void social_ref_footer(int friends){
     box(0,476,960,1,C(157,203,255,86));
-    ref_button(RB_CROSS,55,481,17,17);text(75,496,.76f,WHITE,"Enter");
-    ref_button(RB_CIRCLE,132,481,17,17);text(152,496,.76f,WHITE,"Back");
-    if(friends){ref_button(RB_START,206,483,34,13);centered(223,493,.44f,WHITE,"START");text(244,496,.76f,WHITE,"Options Menu");}
+    footer_hints_draw(friends?FOOT_FRIENDS:FOOT_SOCIAL,476,20);
     float x=710;
     if(profile==1&&avatar_tex)fit_art(avatar_tex,x,479,24,24,1);else glyph(I_USER,x,479,24,LIGHT);
     text(x+29,496,.76f,WHITE,profile==1?player_name:profile==2?"Guest":"New User");
@@ -99,7 +97,7 @@ static void social_rail_draw(void){
         unsigned col=focused?WHITE:C(150,184,228,255);
         float size=focused?29:24;
         social_sprite(social_rail_icon(p,k),90-size/2,y+21-size/2,size,col);
-        text(112,y+27,focused?.90f:.83f,col,ref_social_tabs(p,k));
+        ui_fit_text(112,y+27,focused?.90f:.83f,width-55,col,ref_social_tabs(p,k));
         if(focused)outline(69,y,width,42);
     }
     if(p==1){box(85,255,190,1,C(148,190,240,66));box(85,344,190,1,C(148,190,240,66));}
@@ -177,7 +175,7 @@ static void ref_draw(void){
         if(ref_page==203){box(0,0,960,544,C(5,31,91,250));party_form_draw();ui_alpha=a;}else{
         int panel=ref_page>=200&&ref_page<=202;float x=panel?42:144,w=panel?590:670;
         box(0,0,panel?670:960,544,C(5,31,91,250));
-        text(panel?42:54,57,1.25f,WHITE,d->title);box(0,69,panel?670:960,1,C(157,203,255,66));
+        ui_fit_text(panel?42:54,57,1.25f,panel?580:852,WHITE,d->title);box(0,69,panel?670:960,1,C(157,203,255,66));
         int top=ref_cursor>7?ref_cursor-7:0;for(int i=top;i<ref_count(d)&&i<top+9;i++){float y=90+(i-top)*43;setting_line(x,y,w,d->rows[i],NULL,24);if(i==ref_cursor)setting_selection(x,y,w);}
         if(!panel)settings_ref_footer();else{ref_button(RB_CIRCLE,45,490,17,17);text(67,503,.76f,WHITE,"Back");}
         ui_alpha=a;}
@@ -192,7 +190,7 @@ static int ref_touch(float x,float y){
     if(zone==SOCIAL_PAGE&&(social_page==0||social_page==1||social_page==6)){
         int p=social_page;float width=p==6?243:223;
         if(x>=69&&x<69+width){for(int j=0;j<ref_social_n();j++){float yy=social_rail_y(p,j);if(y>=yy&&y<yy+(p==6&&j==4?34:42)){ref_social_rail=1;ref_social_tab=j;if(!ref_social_data())ref_unavailable();return 1;}}}
-        if(p==1&&y>=481&&y<=510&&x>=206&&x<345){ref_unavailable();return 1;}
+        if(p==1&&y>=476&&y<=510&&footer_hint_hit(FOOT_FRIENDS,x)==SCE_CTRL_START){ref_unavailable();return 1;}
         if(x>=328&&x<900&&y>=87&&y<471&&ref_social_data()){int top=social_item>5?social_item-5:0,j=top+(int)(y-87)/64;if(j<native_rows()){if(!ref_social_rail&&j==social_item)ref_unavailable();social_item=j;ref_social_rail=0;}return 1;}
         if(p==1&&ref_social_tab==0&&x>=338&&x<890&&y>=85&&y<=120)ref_unavailable();
         if(p==6&&ref_social_tab==0&&x>=354&&x<900&&y>=85&&y<=120)ref_unavailable();

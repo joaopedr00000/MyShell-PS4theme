@@ -307,7 +307,7 @@ static void gallery_draw(void){
         /* Reference 08:27–08:29, lower-left Information hint. No debug mode labels. */
         if(media_overlay>0&&!media_information&&!media_panel){
             float a=ui_alpha;ui_alpha*=fminf(1.f,media_overlay*3.f);
-            box(49,476,122,31,C(0,0,0,178));ref_button(RB_TRIANGLE,56,483,16,16);text(77,497,.84f,WHITE,"Information");ui_alpha=a;
+            float hintw=28+vita2d_pgf_text_width(font,.84f,tr("Information"))+12;box(49,476,hintw,31,C(0,0,0,178));ref_button(RB_TRIANGLE,56,483,16,16);text(77,497,.84f,WHITE,"Information");ui_alpha=a;
         }
         if(media_information||media_panel){
             gradient(0,428,960,116,C(0,0,0,0),C(0,0,0,224));

@@ -7,6 +7,7 @@
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
+#include <psp2/rtc.h>
 #include <psp2/touch.h>
 #include <psp2/ime_dialog.h>
 #include <vita2d.h>
@@ -1383,11 +1384,61 @@ static void user_footer(float y){
     float nx=x+36+vita2d_pgf_text_width(font,scale,name);
     if(nx<930)ui_icon(0,nx,y+7,15);
 }
+/* Measure translated PGF text before placing adjacent controls. */
+static float ui_fit_scale(const char *label,float scale,float width){
+    float tw=vita2d_pgf_text_width(font,scale,tr(label));
+    if(tw>width&&tw>0)scale*=width/tw;
+    return scale;
+}
+static void ui_fit_text(float x,float y,float scale,float width,unsigned c,const char *label){
+    text(x,y,ui_fit_scale(label,scale,width),c,label);
+}
+typedef struct {int icon;const char *label;unsigned action;float x,w,scale,end;} FooterHint;
+enum {FOOT_APP,FOOT_FOLDER,FOOT_SETTINGS,FOOT_SOCIAL,FOOT_FRIENDS};
+static int footer_layout(int type,FooterHint h[3]){
+    int n=0;float x=type==FOOT_SETTINGS?42:type==FOOT_SOCIAL||type==FOOT_FRIENDS?55:54;
+    float sc=type==FOOT_SOCIAL||type==FOOT_FRIENDS?.76f:.80f;
+    if(type!=FOOT_FOLDER)h[n++]=(FooterHint){RB_CROSS,"Enter",SCE_CTRL_CROSS,0,18,sc,0};
+    if(type>=FOOT_SETTINGS)h[n++]=(FooterHint){RB_CIRCLE,"Back",SCE_CTRL_CIRCLE,0,18,sc,0};
+    if(type==FOOT_APP||type==FOOT_FOLDER||type==FOOT_FRIENDS)h[n++]=(FooterHint){RB_START,"Options Menu",SCE_CTRL_START,0,35,sc,0};
+    /* Keep the original English anchors when possible; longer translations
+       push the next hint right, never into the profile region. */
+    float total=0;for(int i=0;i<n;i++)total+=h[i].w+4+vita2d_pgf_text_width(font,sc,tr(h[i].label))+18;
+    if(total>630-x){float fixed=0;for(int i=0;i<n;i++)fixed+=h[i].w+22;sc*=fmaxf(.35f,(630-x-fixed)/fmaxf(1,total-fixed));}
+    for(int i=0;i<n;i++){
+        float anchor=x;
+        if(i==1)anchor=fmaxf(anchor,type==FOOT_SETTINGS?126:type==FOOT_APP?132:132);
+        if(i==2)anchor=fmaxf(anchor,206);
+        h[i].x=anchor;h[i].scale=sc;
+        h[i].end=anchor+h[i].w+4+vita2d_pgf_text_width(font,sc,tr(h[i].label));
+        x=h[i].end+18;
+    }return n;
+}
+static void footer_hints_draw(int type,float y,float baseline){
+    FooterHint h[3];int n=footer_layout(type,h);
+    for(int i=0;i<n;i++){
+        int start=h[i].icon==RB_START;
+        ref_button(h[i].icon,h[i].x,y+(start?7:5),h[i].w,start?13:18);
+        if(start)centered(h[i].x+h[i].w/2,y+17,.46f,WHITE,"START");
+        text(h[i].x+h[i].w+4,y+baseline,h[i].scale,WHITE,h[i].label);
+    }
+}
+static unsigned footer_hint_hit(int type,float x){
+    FooterHint h[3];int n=footer_layout(type,h);
+    for(int i=0;i<n;i++)if(x>=h[i].x-5&&x<=h[i].end+6)return h[i].action;
+    return 0;
+}
+static void vita_local_clock(char *out,size_t n){
+    SceDateTime dtm={0};
+    if(sceRtcGetCurrentClockLocalTime(&dtm)==0&&dtm.hour<24&&dtm.minute<60){
+        snprintf(out,n,"%02u:%02u",(unsigned)dtm.hour,(unsigned)dtm.minute);
+    }else snprintf(out,n,"--:--");
+}
 static void shoulder_hint(float x,float y,const char *key,const char *label){
     int id=key[0]=='L'?12:13;
     if(ui_tex[id])fit_art(ui_tex[id],x,y+6,32,18,0);
     else centered(x+16,y+20,.70f,WHITE,key);
-    text(x+39,y+21,.72f,WHITE,label);
+    ui_fit_text(x+39,y+21,.72f,162,WHITE,label);
 }
 static void draw_home_footer(void){
     /* Draw after the home cards/details so the footer sits over the content.
@@ -1398,13 +1449,7 @@ static void draw_home_footer(void){
         float a=ui_alpha,m=smooth01(app_footer_mix);
         float y=544-68*m;ui_alpha=a*m;
         box(0,y,960,1,C(150,200,255,110));
-        if(app_footer_kind==1){
-            ref_button(RB_CROSS,54,y+5,18,18);text(76,y+20,.80f,WHITE,"Enter");
-        }
-        float bx=app_footer_kind==1?132:54;
-        ref_button(RB_START,bx,y+7,35,13);
-        centered(bx+17.5f,y+17,.46f,WHITE,"START");
-        text(bx+38,y+20,.80f,WHITE,"Options Menu");
+        footer_hints_draw(app_footer_kind==1?FOOT_APP:FOOT_FOLDER,y,20);
         /* Real profile, with no unverified subscription badge. */
         if(profile==1&&avatar_tex)fit_art(avatar_tex,710,y+3,24,24,1);
         else glyph(I_USER,710,y+3,24,LIGHT);
@@ -1440,8 +1485,8 @@ static void presence_dot(float x,float y){
     vita2d_draw_fill_circle(x,y+ui_y,2.5f,opacity(online?C(61,158,239,255):C(16,67,143,255)));
 }
 static void topbar(void){
-    char clock[32]="--:--";time_t now=time(NULL);struct tm *tm=localtime(&now);
-    if(tm)strftime(clock,sizeof clock,"%H:%M",tm);
+    char clock[32];vita_local_clock(clock,sizeof clock);
+    
 
     ui_icon(0,58,21,25);ui_icon(1,101,21,25);
     ui_icon(2,355,20,29);
@@ -1562,8 +1607,8 @@ static void home_draw(void){
        icon doubles in size, label below, clock remains in the corner. */
     if(function_mix>.015f){
         ui_alpha=a*function_mix;
-        char clock[32]="--:--";time_t now=time(NULL);struct tm *tm=localtime(&now);
-        if(tm)strftime(clock,sizeof clock,"%H:%M",tm);
+        char clock[32];vita_local_clock(clock,sizeof clock);
+        
         text(910-vita2d_pgf_text_width(font,.92f,clock),57,.92f,WHITE,clock);
         for(int i=0;i<FUNC_COUNT;i++){
             float cx=85.f+79.f*i,cy=function_y;
@@ -1630,8 +1675,7 @@ static float settings_list_scroll;
  * Keep it independent from the transient home footer and within the safe area. */
 static void settings_ref_footer(void){
     box(0,486,960,1,C(157,203,255,86));
-    ref_button(RB_CROSS,42,491,18,18);text(62,507,.80f,WHITE,"Enter");
-    ref_button(RB_CIRCLE,126,491,18,18);text(146,507,.80f,WHITE,"Back");
+    footer_hints_draw(FOOT_SETTINGS,486,21);
     float x=750;
     if(profile==1&&avatar_tex)fit_art(avatar_tex,x,488,27,27,1);
     else glyph(I_USER,x,488,27,LIGHT);
@@ -1641,27 +1685,30 @@ static void settings_ref_footer(void){
     /* No PS Plus badge without confirmed entitlement. */
 }
 static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,7};return n[g];}
-static void page_title(const char *name){text(54,57,1.25f,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
+static void page_title(const char *name){ui_fit_text(54,57,1.25f,852,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 #include "gallery.h"
 static void setting_line(float x,float y,float width,const char *label,const char *value,int icon){
     if(icon==24)settings_sprite(23,x+7,y+6,22);else if(icon>=0)ui_icon(icon,x+7,y+6,22);
-    float label_scale=.86f;float available=width-(icon>=0?39:13)-18-(value?vita2d_pgf_text_width(font,.75f,tr(value))+22:0);while(label_scale>.55f&&vita2d_pgf_text_width(font,label_scale,tr(label))>available)label_scale-=.03f;text(x+(icon>=0?39:13),y+23,label_scale,WHITE,label);
-    if(value){float tw=vita2d_pgf_text_width(font,.75f,tr(value));text(x+width-tw-16,y+23,.75f,LIGHT,value);}
+    float vs=value?ui_fit_scale(value,.75f,width*.38f):0;
+    float vw=value?vita2d_pgf_text_width(font,vs,tr(value)):0;
+    float available=width-(icon>=0?39:13)-18-(value?vw+22:0);
+    ui_fit_text(x+(icon>=0?39:13),y+23,.86f,fmaxf(1,available),WHITE,label);
+    if(value)text(x+width-vw-16,y+23,vs,LIGHT,value);
     box(x,y+40,width,1,C(140,193,248,52));
 }
 static void setting_selection(float x,float y,float width){
     box(x,y,width,40,C(42,112,207,40));outline(x,y,width,40);
 }
 static void settings_draw(void){
-    text(48,51,1.42f,WHITE,zone==SETTINGS?"Settings":settings_groups[settings_group]);box(0,62,960,1,C(157,203,255,66));settings_ref_footer();
+    ui_fit_text(48,51,1.42f,864,WHITE,zone==SETTINGS?"Settings":settings_groups[settings_group]);box(0,62,960,1,C(157,203,255,66));settings_ref_footer();
     float x=140,base=80,w=679;
     if(zone==SETTINGS){
         float target=fmaxf(0,fminf((SETTINGS_MENU_N-8)*43.f,(setting-7)*43.f));
         settings_list_scroll+=(target-settings_list_scroll)*(1-expf(-18.f*dt));
         float sy=base+settings_focus*43.f-settings_list_scroll;
         vita2d_set_clip_rectangle(137,77,830,466);vita2d_enable_clipping();
-        for(int i=0;i<SETTINGS_MENU_N;i++){float y=base+i*43.f-settings_list_scroll;if(y+43<77||y>466)continue;settings_menu_icon(i,x+9,y+7);text(x+47,y+28,.90f,WHITE,settings_menu_names[i]);box(x+43,y+42,w-43,1,C(150,199,255,70));}
+        for(int i=0;i<SETTINGS_MENU_N;i++){float y=base+i*43.f-settings_list_scroll;if(y+43<77||y>466)continue;settings_menu_icon(i,x+9,y+7);ui_fit_text(x+47,y+28,.90f,w-64,WHITE,settings_menu_names[i]);box(x+43,y+42,w-43,1,C(150,199,255,70));}
         box(x,sy,w,42,C(42,112,207,18));outline(x,sy,w,42);vita2d_disable_clipping();
 
 
