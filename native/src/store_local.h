@@ -9,6 +9,34 @@ static char store_query[32];
 static int store_game_sub;
 static const char *store_game_labels[]={"New","Pre-Orders","Popular","Deals","Genres","Catalog"};
 static uint64_t store_entered,store_transition;
+/* Optional private reference assets, generated from the reviewed HTML.
+ * Never use the recorded products, account, prices or covers at runtime. */
+static vita2d_texture *store_blue_tex,*store_hot_tex,*store_rail_tex,*store_icons_tex;
+static int store_skin_loaded;
+enum {SK_LOGO,SK_SEARCH,SK_CART,SK_X,SK_O,SK_TRI,SK_OPT};
+static const int store_skin_rect[][4]={{0,0,17,23},{20,0,18,19},{40,0,19,19},{62,0,18,18},{82,0,18,18},{102,0,19,18},{124,0,38,15}};
+static void store_skin_load(void){
+    if(store_skin_loaded)return;store_skin_loaded=1;
+    store_blue_tex=vita2d_load_PNG_file("app0:/ui/store/blue.png");
+    store_hot_tex=vita2d_load_PNG_file("app0:/ui/store/hot.png");
+    store_rail_tex=vita2d_load_PNG_file("app0:/ui/store/rail.png");
+    store_icons_tex=vita2d_load_PNG_file("app0:/ui/store/icons.png");
+    vita2d_texture *ts[]={store_blue_tex,store_hot_tex,store_rail_tex,store_icons_tex};
+    for(int i=0;i<4;i++)if(ts[i])vita2d_texture_set_filters(ts[i],SCE_GXM_TEXTURE_FILTER_LINEAR,SCE_GXM_TEXTURE_FILTER_LINEAR);
+    log_event("store reference skin loaded blue=%d hot=%d rail=%d icons=%d",!!store_blue_tex,!!store_hot_tex,!!store_rail_tex,!!store_icons_tex);
+}
+static void store_skin_free(void){
+    if(store_blue_tex)vita2d_free_texture(store_blue_tex);if(store_hot_tex)vita2d_free_texture(store_hot_tex);
+    if(store_rail_tex)vita2d_free_texture(store_rail_tex);if(store_icons_tex)vita2d_free_texture(store_icons_tex);
+    store_blue_tex=store_hot_tex=store_rail_tex=store_icons_tex=NULL;store_skin_loaded=0;
+}
+static int store_skin_icon(int id,float x,float y,float w,float h){
+    if(!store_icons_tex)return 0;const int *p=store_skin_rect[id];
+    vita2d_draw_texture_tint_part_scale(store_icons_tex,x,y+ui_y,p[0],p[1],p[2],p[3],w/p[2],h/p[3],opacity(0xffffffffu));return 1;
+}
+static void store_hint(int id,int fallback,float x,float y,float w,float h){
+    if(!store_skin_icon(id,x,y,w,h))ref_button(fallback,x,y,w,h);
+}
 static float store_age(void){return (ticks()-store_entered)/1000000.f;}
 static int store_loading(void){return store_age()<.65f;}
 static int store_clamp(int x,int hi){return x<0?0:x>hi?(hi<0?0:hi):x;}
@@ -18,8 +46,9 @@ static int store_catalog_kind(int k){return k==ST_APPS?APPLICATIONS:GAMES;}
 static int store_candidate(int j,int fallback){
     const App *a=&apps[j];
     if(store_filter==ST_APPS)return a->kind==APPLICATIONS||a->kind==HOMEBREW;
-    if(a->kind==GAMES)return 1;
-    return fallback&&strncmp(a->id,"NPXS",4)&&strcmp(a->id,"ORBS00001");
+    if(!strcmp(a->id,"ORBS00001")||!strncmp(a->id,"NPXS",4))return 0;
+    if(store_filter==ST_GAMES)return a->kind==GAMES||(fallback&&a->kind==HOMEBREW);
+    return a->kind==GAMES||a->kind==HOMEBREW||(fallback&&a->kind==APPLICATIONS);
 }
 static float store_rail_y(int j){
     return (store_filter==ST_FEATURED?145.f:111.f)+(j-store_top)*35.f+
@@ -55,7 +84,7 @@ static void store_rebuild(void){
     log_event("store rebuild filter=%d view=%d installed=%d games=%d homebrew=%d apps=%d results=%d fallback=%d",store_filter,store_view,count,games,homebrew,apps_n,store_count,fallback);
 }
 static void store_reset(void){
-    store_filter=store_focus=store_top=store_sort=store_game_sub=0;store_detail=-1;store_cart_count=store_cart_pos=0;store_query_len=store_search_col=store_letter=0;store_query[0]=0;
+    store_skin_load();store_filter=store_focus=store_top=store_sort=store_game_sub=0;store_detail=-1;store_cart_count=store_cart_pos=0;store_query_len=store_search_col=store_letter=0;store_query[0]=0;
     store_entered=ticks();store_change(SV_BROWSE);store_rebuild();log_event("store enter local_count=%d",store_count);
 }
 static void store_art_wanted(unsigned char *keep,int *queue,int *n,int *wanted){
@@ -69,18 +98,17 @@ static void store_art_wanted(unsigned char *keep,int *queue,int *n,int *wanted){
 }
 /* Reference coordinates are mapped to the 960x544 framebuffer. */
 static void store_footer(int back_only){
-    box(0,473,960,71,C(0,0,8,232));box(0,473,960,1,C(180,188,200,105));
-    if(back_only){ref_button(RB_CIRCLE,55,477,16,16);text(75,491,.75f,WHITE,"Back");return;}
-    ref_button(RB_CROSS,55,477,16,16);text(75,491,.76f,WHITE,"Enter");
-    ref_button(RB_CIRCLE,132,477,16,16);text(152,491,.76f,WHITE,"Back");
-    if(store_view!=SV_CART){
-        ref_button(RB_TRIANGLE,206,477,16,16);text(226,491,.76f,WHITE,"Menu");
-        if(store_view==SV_BROWSE){ref_button(RB_START,286,479,35,13);ui_fit_text(324,491,.76f,365,WHITE,"Health / Privacy / Terms");}
-    }
-    if(store_view==SV_CATALOG){text(285,491,.72f,WHITE,"L: Filter");text(375,491,.72f,WHITE,"R: Sort");}
+    box(0,473,960,71,C(0,0,7,245));box(0,473,960,1,C(130,140,162,90));
+    if(back_only){store_hint(SK_O,RB_CIRCLE,55,477,18,18);text(76,492,.72f,LIGHT,"Back");return;}
+    store_hint(SK_X,RB_CROSS,55,477,18,18);text(76,492,.72f,LIGHT,"Enter");
+    store_hint(SK_O,RB_CIRCLE,132,477,18,18);text(153,492,.72f,LIGHT,"Back");
+    if(store_view!=SV_CART){store_hint(SK_TRI,RB_TRIANGLE,205,477,19,18);text(227,492,.72f,LIGHT,"Menu");}
+    float ox=285;
+    if(store_view==SV_CATALOG){text(285,492,.68f,LIGHT,"L2 Filter");text(371,492,.68f,LIGHT,"R2 Sort");ox=450;}
+    if(store_view!=SV_CART){store_hint(SK_OPT,RB_START,ox,479,38,15);ui_fit_text(ox+41,492,.70f,690-ox-41,LIGHT,"Health / Privacy / Terms");}
     if(profile==1&&avatar_tex)fit_art(avatar_tex,710,477,24,24,1);else glyph(I_USER,710,477,24,LIGHT);
     const char *name=profile==2?"Guest":profile==0?"New User":player_name;
-    ui_fit_text(740,491,.76f,188,WHITE,name);
+    ui_fit_text(740,492,.72f,185,LIGHT,name);
 }
 static void store_art(int a,float x,float y,float w,float h){
     box(x,y,w,h,C(4,25,76,255));if(a<0||a>=count)return;
@@ -98,14 +126,15 @@ static void store_card(int a,float x,float y,float w,float h,int focus,int wide)
 }
 /* No scrollbar in the reference; separator follows the VUDU group. */
 static void store_rail(void){
-    if(store_filter==ST_FEATURED)box(0,0,225,544,C(0,0,0,238));
+    if(store_filter==ST_FEATURED)box(0,0,225,544,C(0,0,0,225));
+    else if(store_rail_tex)fit_art(store_rail_tex,0,0,225,544,1);
     else {gradient(0,0,225,120,C(2,23,65,255),C(4,49,130,255));gradient(0,120,225,424,C(3,19,53,255),C(1,10,39,255));}
     for(int j=store_top;j<STORE_TABS;j++){
         float y=store_rail_y(j);if(y>=473)break;
         if(j==9&&store_top<9)box(49,y-17,156,1,C(176,190,220,100));
         int f=j==store_filter;
-        if(f){gradient(0,y,225,34,C(193,204,221,255),C(142,157,180,255));box(0,y,225,1,WHITE);box(0,y+32,225,2,C(210,223,240,230));box(223,y,2,34,C(230,240,255,220));}
-        ui_fit_text(49,y+23,.87f,166,f?C(12,19,32,255):WHITE,store_tabs[j]);
+        if(f){gradient(0,y,225,34,C(170,182,201,255),C(149,160,180,255));box(0,y,225,1,WHITE);box(0,y+32,225,2,C(210,223,240,230));box(223,y,2,34,C(230,240,255,220));}
+        ui_fit_text(49,y+22,.80f,166,f?C(10,21,36,255):C(228,233,242,255),store_tabs[j]);
     }
 }
 /* 01:01: x=270,585,720; y=123,258. Next shelf starts at x=900. */
@@ -117,9 +146,9 @@ static void store_featured(void){
     int a=store_count?store_items[store_clamp(system_pos,store_count-1)]:-1;
     if(a<0||a>=count){centered(590,260,.92f,LIGHT,"No installed titles.");return;}
     int slot=bg_find(a);float x=store_focus==1?0:225;
-    if(slot>=0&&backgrounds[slot].tex)fit_art(backgrounds[slot].tex,x,0,960-x,544,1);
-    else {vita2d_texture *im=icon_for(a);if(im){fit_art(im,x+28,58,410,410,0);}else store_art(a,x+28,58,410,410);}
-    gradient(x,270,960-x,274,C(0,0,0,0),C(0,0,0,224));
+    if(slot>=0&&backgrounds[slot].tex)fit_art(backgrounds[slot].tex,x,0,960-x,473,1);
+    else {vita2d_texture *im=icon_for(a);if(im)fit_art(im,x,0,960-x,473,1);else store_art(a,x+28,58,410,410);}
+    gradient(x,270,960-x,203,C(0,0,0,0),C(0,0,0,224));
     ui_fit_text(x+35,440,1.55f,960-x-70,WHITE,apps[a].name);
     if(store_focus==1)outline(x+25,76,410,391);
 }
@@ -143,29 +172,32 @@ static void store_mosaic(void){
     if(store_filter==ST_FEATURED){store_featured();return;}
     if(!store_supported(store_filter)){if(store_filter==ST_REDEEM){ui_fit_text(290,245,.90f,650,WHITE,"Redeem PlayStation Network Cards and Voucher Codes");}else if(store_filter==ST_PAYMENT){text(320,245,.92f,WHITE,"Add or edit payment methods.");}return;}
     int first=(system_pos/5)*5;float x=store_focus==1||store_focus==4?38:270;
-    ui_fit_text(x+12,99,1.29f,650,WHITE,store_tabs[store_filter]);
+    ui_fit_text(x+12,99,1.25f,610,C(218,231,250,255),store_tabs[store_filter]);
     if(!store_count){centered(610,245,.9f,LIGHT,"No installed titles.");return;}
     for(int j=0;j<5&&first+j<store_count;j++)store_card(store_items[first+j],x+store_mx[j],store_my[j],store_mw[j],store_mh[j],store_focus==1&&system_pos==first+j,0);
     float next=x+630;
     if(first+5<store_count){
-        ui_fit_text(next+10,99,.96f,150,WHITE,"New Games");
+        ui_fit_text(next+10,99,.80f,150,LIGHT,"New Games");
         for(int j=0;j<2&&first+5+j<store_count;j++)store_card(store_items[first+5+j],next,123+j*180,160,170,store_focus==4&&j==0,0);
     }else if(store_focus==1||store_focus==4){box(next,123,125,125,C(30,75,155,200));centered(next+62,177,2.0f,WHITE,">");centered(next+62,212,.84f,WHITE,"More");if(store_focus==4)outline(next,123,125,125);}
 }
 /* Catalog grid: 01:40 and 03:40, two visible rows, original filter strip. */
 static void store_grid(void){
     const char *heading=store_filter==ST_GAMES?(store_game_sub==2?"Top Games":store_game_sub==5?"Catalog":"New Games"):store_filter==ST_APPS?"Popular Apps":store_filter==ST_POPULAR?"Top Games":store_tabs[store_filter];
-    text(87,112,.90f,LIGHT,"PS Vita");ui_fit_text(89,168,1.65f,510,WHITE,heading);
+    text(87,112,1.10f,LIGHT,"PS Vita");ui_fit_text(89,168,1.75f,510,C(218,231,250,255),heading);
     if(store_count){int a=store_items[0];vita2d_texture *im=icon_for(a);box(625,60,260,126,C(4,25,76,255));if(im)fit_art(im,625,60,260,126,1);}
     box(0,206,960,36,C(1,15,56,230));box(0,206,960,1,C(160,195,255,65));box(0,241,960,1,C(160,195,255,65));
     text(99,229,.82f,WHITE,"Add Filter");text(793,229,.82f,WHITE,"Sort");
     if(store_focus==2)outline(87,206,141,36);if(store_focus==3)outline(782,206,100,36);
+    vita2d_set_clip_rectangle(0,242,960,473);vita2d_enable_clipping();
     for(int j=store_gridtop;j<store_count&&j<store_gridtop+6;j++){int k=j-store_gridtop;store_card(store_items[j],86+(k%3)*270,258+(k/3)*146,259,125,store_focus==1&&j==system_pos,1);}
+    vita2d_disable_clipping();
     if(store_popup){float x=store_popup==1?87:665;box(x,242,222,store_popup==1?73:109,C(4,22,64,255));const char *opts[]={"Name: A-Z","Name: Z-A","Recently Used"};for(int j=0;j<(store_popup==1?2:3);j++){const char *label=store_popup==1?(j==0?"All":"Installed"):opts[j];if(j==store_popup_pos)box(x,242+j*36,222,35,C(130,160,210,255));text(x+12,265+j*36,.8f,WHITE,label);}}
 }
 /* Product hero follows the supplied 09:40 screen; metadata is local only. */
 static void store_product(void){
     if(store_detail<0||store_detail>=count)return;int a=store_detail;
+    int slot=bg_find(a);if(slot>=0&&backgrounds[slot].tex)fit_art(backgrounds[slot].tex,0,0,960,544,1);else{vita2d_texture *im=icon_for(a);if(im)fit_art(im,0,0,960,544,1);}
     gradient(0,240,960,304,C(0,0,0,0),C(0,0,0,245));
     ui_fit_text(70,342,1.35f,820,WHITE,apps[a].name);
     text(70,365,.72f,LIGHT,apps[a].kind==GAMES?"Full Game":"App");text(160,365,.72f,LIGHT,"Installed");
@@ -173,10 +205,11 @@ static void store_product(void){
     box(70,454,820,1,C(180,190,210,100));centered(480,486,.85f,WHITE,"Details");
     ui_fit_text(70,489,.69f,340,LIGHT,apps[a].id);
 }
+static const char store_letters[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 static void store_search_draw(void){
     box(0,0,370,476,C(1,18,65,120));
     text(236,232,1.3f,LIGHT,store_query);
-    for(int j=-3;j<=4;j++){int v=store_letter+j;if(v<0||v>25)continue;char c[2]={(char)('A'+v),0};float y=234+j*45;if(j==0&&store_search_col==0)box(310,y-29,42,42,C(188,206,234,255));centered(331,y,1.2f,j==0&&store_search_col==0?C(10,18,42,255):LIGHT,c);}
+    for(int j=-3;j<=4;j++){int v=store_letter+j;if(v<0||v>35)continue;char c[2]={store_letters[v],0};float y=234+j*45;if(j==0&&store_search_col==0)box(310,y-29,42,42,C(188,206,234,255));centered(331,y,1.2f,j==0&&store_search_col==0?C(10,18,42,255):LIGHT,c);}
     if(!store_query_len){text(405,235,.95f,WHITE,"Please select a character.");return;}
     int top=system_pos>8?system_pos-8:0;
     for(int j=top;j<store_count&&j<top+10;j++){float y=105+(j-top)*33;if(store_search_col&&j==system_pos)box(409,y,530,32,C(165,188,226,255));ui_fit_text(425,y+22,.82f,505,store_search_col&&j==system_pos?C(8,18,45,255):WHITE,apps[store_items[j]].name);}
@@ -236,9 +269,9 @@ static void store_input(unsigned p){
     if(store_view==SV_CART){if(p&SCE_CTRL_UP)store_cart_pos=store_clamp(store_cart_pos-1,store_cart_count);if(p&SCE_CTRL_DOWN)store_cart_pos=store_clamp(store_cart_pos+1,store_cart_count);if(p&SCE_CTRL_CROSS){if(store_cart_pos>=store_cart_count)store_change(store_cart_parent);else store_open_product(store_cart[store_cart_pos],SV_CART);}return;}
     if(store_view==SV_REDEEM||store_view==SV_PAYMENT){if(p&SCE_CTRL_CROSS)ref_unavailable();return;}
     if(store_view==SV_SEARCH){
-        if(!store_search_col){if(p&SCE_CTRL_UP)store_letter=store_clamp(store_letter-1,25);if(p&SCE_CTRL_DOWN)store_letter=store_clamp(store_letter+1,25);
+        if(!store_search_col){if(p&SCE_CTRL_UP)store_letter=store_clamp(store_letter-1,35);if(p&SCE_CTRL_DOWN)store_letter=store_clamp(store_letter+1,35);
             if((p&SCE_CTRL_LEFT)&&store_query_len){store_query[--store_query_len]=0;store_rebuild();}
-            if((p&SCE_CTRL_CROSS)&&store_query_len<30){store_query[store_query_len++]='A'+store_letter;store_query[store_query_len]=0;store_rebuild();}
+            if((p&SCE_CTRL_CROSS)&&store_query_len<30){store_query[store_query_len++]=store_letters[store_letter];store_query[store_query_len]=0;store_rebuild();}
             if((p&SCE_CTRL_RIGHT)&&store_count)store_search_col=1;
         }else{if(p&SCE_CTRL_LEFT)store_search_col=0;if(p&SCE_CTRL_UP)system_pos=store_clamp(system_pos-1,store_count-1);if(p&SCE_CTRL_DOWN)system_pos=store_clamp(system_pos+1,store_count-1);if((p&SCE_CTRL_CROSS)&&store_count){if(!egg_try(2,0))store_open_product(store_items[system_pos],SV_SEARCH);}}
         return;
@@ -280,7 +313,7 @@ static int store_touch(float x,float y){
     if(store_loading())return 1;
     if(store_view==SV_PRODUCT){if(x>=69&&x<=249&&y>=391&&y<=430)store_input(SCE_CTRL_CROSS);return 1;}
     if(store_view==SV_CART){if(x>=608&&x<=881&&y>=420&&y<=458){store_cart_pos=store_cart_count;store_input(SCE_CTRL_CROSS);}else if(x>=72&&x<=562&&y>=90&&y<455){int first=store_cart_pos>=5?store_cart_pos-4:0;if(store_cart_pos==store_cart_count&&first>0)first--;int j=first+(int)(y-90)/73;if(j<store_cart_count){store_cart_pos=j;store_input(SCE_CTRL_CROSS);}}return 1;}
-    if(store_view==SV_SEARCH){if(x>=300&&x<=360&&y>=60&&y<=425){store_letter=store_clamp(store_letter+(int)roundf((y-220)/45.f),25);store_search_col=0;store_input(SCE_CTRL_CROSS);}else if(x>=409&&y>=105&&y<435){int j=(system_pos>8?system_pos-8:0)+(int)(y-105)/33;if(j<store_count){system_pos=j;store_search_col=1;store_input(SCE_CTRL_CROSS);}}return 1;}
+    if(store_view==SV_SEARCH){if(x>=300&&x<=360&&y>=60&&y<=425){store_letter=store_clamp(store_letter+(int)roundf((y-220)/45.f),35);store_search_col=0;store_input(SCE_CTRL_CROSS);}else if(x>=409&&y>=105&&y<435){int j=(system_pos>8?system_pos-8:0)+(int)(y-105)/33;if(j<store_count){system_pos=j;store_search_col=1;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view==SV_CATALOG){if(store_popup){float px=store_popup==1?87:665;int j=(int)(y-242)/36;if(x>=px&&x<px+222&&y>=242&&j<(store_popup==1?2:3)){store_popup_pos=j;store_input(SCE_CTRL_CROSS);}else store_popup=0;return 1;}if(y>=206&&y<242){store_focus=x<450?2:3;store_input(SCE_CTRL_CROSS);return 1;}if(x>=86&&x<895&&y>=258&&y<476){int j=store_gridtop+(int)(y-258)/146*3+(int)(x-86)/270;if(j<store_count){system_pos=j;store_focus=1;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view!=SV_BROWSE)return 1;
     if(store_game_spotlight()&&y>=68){
