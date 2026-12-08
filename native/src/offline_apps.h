@@ -104,7 +104,14 @@ static void offline_draw(void){
         float age=store_age();
         float a=ui_alpha,sy=ui_y;ui_alpha=1.f;ui_y=0.f;box(0,0,960,544,C(0,0,0,255));ui_y=STORE_TOP_PAD;vita2d_set_clip_rectangle(0,STORE_TOP_PAD,960,STORE_TOP_PAD+STORE_VIEW_H);vita2d_enable_clipping();
         store_background();
-        if(store_loading()){store_wait(age);vita2d_disable_clipping();ui_alpha=a;ui_y=sy;return;}
+        if(store_loading()){
+            if(age>=STORE_HEADER_SECONDS)store_header();
+            store_wait(age);
+            vita2d_disable_clipping();ui_alpha=a;ui_y=sy;return;
+        }
+        /* Fade only the store content over the already-present background.
+           Do not bring the home scene back or block the render/input loop. */
+        ui_alpha=smooth01((age-STORE_LOAD_SECONDS)/STORE_ENTRY_FADE_SECONDS);
         if(store_view==SV_BROWSE){store_mosaic();if(store_focus!=1&&store_focus!=4&&store_focus!=5)store_rail();}
         else if(store_view==SV_CATALOG)store_grid();
         else if(store_view==SV_PRODUCT)store_product();
@@ -112,6 +119,7 @@ static void offline_draw(void){
         else if(store_view==SV_CART)store_cart_draw();
         else if(store_view==SV_REDEEM){page_title("Redeem Codes");centered(480,225,.86f,WHITE,"Redeem PlayStation Network Cards and Voucher Codes");box(345,250,270,32,C(0,17,55,255));outline(345,250,270,32);}
         else if(store_view==SV_PAYMENT){page_title("Payment Methods");centered(480,240,.9f,WHITE,"Add or edit payment methods.");}
+        ui_alpha=1.f;
         if(store_view==SV_BROWSE||store_view==SV_SEARCH||store_view==SV_CATALOG)store_header();
         if(store_view!=SV_PRODUCT)store_footer(0);vita2d_disable_clipping();ui_alpha=a;ui_y=sy;return;
     }
