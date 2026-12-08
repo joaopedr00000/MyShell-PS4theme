@@ -2,7 +2,6 @@
    Poll AppMgr, wait for a stable LiveArea, and bound each launch attempt. */
 #include <vitasdk.h>
 #include <string.h>
-#include <stdio.h>
 #define DIR "ux0:/data/VitaOrbis"
 #define TITLE "ORBS00001"
 #define SHELL "NPXS10079"
@@ -22,17 +21,24 @@ static unsigned held(void){SceCtrlData p={0};sceCtrlPeekBufferPositive(0,&p,1);r
 static unsigned ps_down,ps_cancel,ps_grace;
 static uint64_t ps_start,ps_release,ps_until;
 static int ps_ready,ps_read_error;
-static void note_rc(const char *tag,int rc){char msg[128];snprintf(msg,sizeof msg,"%s rc=%08X",tag,(unsigned)rc);note(msg);}
+static void note_rc(const char *tag,int rc){
+    static const char hex[]="0123456789ABCDEF";char msg[128];unsigned n=0;
+    while(*tag&&n<110)msg[n++]=*tag++;
+    msg[n++]=' ';msg[n++]='r';msg[n++]='c';msg[n++]='=';
+    for(int shift=28;shift>=0;shift-=4)msg[n++]=hex[((unsigned)rc>>shift)&15];
+    msg[n]=0;note(msg);
+}
 static void ps_reset(void){ps_down=ps_cancel=ps_grace=ps_ready=0;ps_start=ps_release=ps_until=0;}
 static void ps_sample(void){
     SceCtrlData pad={0};
     /* Extended peek observes buttons intercepted by common dialogs/IME.
-       Combine with ordinary peek, without consuming input or installing hooks. */
+       Use ordinary peek only as fallback for PS; combine other chord bits. */
     SceCtrlData normal={0};
     int ex=sceCtrlPeekBufferPositiveExt(0,&pad,1),nr=sceCtrlPeekBufferPositive(0,&normal,1);
     if(ex<=0&&nr<=0){if(!ps_read_error){note_rc("PS extended peek",ex);note_rc("PS normal peek",nr);ps_read_error=1;}ps_reset();return;}
     if(ps_read_error){note("PS sampling recovered");ps_read_error=0;}
-    if(nr>0)pad.buttons|=normal.buttons;
+    if(ex<=0&&nr>0)pad=normal;
+    else if(nr>0)pad.buttons|=normal.buttons&~SCE_CTRL_PSBUTTON;
     unsigned keys=pad.buttons;uint64_t now=sceKernelGetProcessTimeWide();
     unsigned ps=keys&SCE_CTRL_PSBUTTON;
     unsigned chord=keys&(0x0000ffffu|SCE_CTRL_VOLUP|SCE_CTRL_VOLDOWN);
