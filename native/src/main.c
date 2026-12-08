@@ -1428,10 +1428,19 @@ static unsigned footer_hint_hit(int type,float x){
     for(int i=0;i<n;i++)if(x>=h[i].x-5&&x<=h[i].end+6)return h[i].action;
     return 0;
 }
+static int clock_12h;
+static void clock_config(int save){
+    if(!save){FILE *f=fopen(DATA "/clock.cfg","r");if(f){int v=24;if(fscanf(f,"%d",&v)==1)clock_12h=v==12;fclose(f);}return;}
+    FILE *f=fopen(DATA "/clock.cfg.tmp","w");if(!f){log_event("clock preference write failed");return;}
+    int ok=fprintf(f,"%d\n",clock_12h?12:24)>0;if(fclose(f))ok=0;
+    if(ok){if(sceIoRename(DATA "/clock.cfg.tmp",DATA "/clock.cfg")<0){sceIoRemove(DATA "/clock.cfg");if(sceIoRename(DATA "/clock.cfg.tmp",DATA "/clock.cfg")<0)log_event("clock preference rename failed");}}
+    else sceIoRemove(DATA "/clock.cfg.tmp");
+}
 static void vita_local_clock(char *out,size_t n){
     SceDateTime dtm={0};
     if(sceRtcGetCurrentClockLocalTime(&dtm)==0&&dtm.hour<24&&dtm.minute<60){
-        snprintf(out,n,"%02u:%02u",(unsigned)dtm.hour,(unsigned)dtm.minute);
+        if(clock_12h)snprintf(out,n,"%u:%02u %s",(unsigned)(dtm.hour%12?dtm.hour%12:12),(unsigned)dtm.minute,dtm.hour>=12?"PM":"AM");
+        else snprintf(out,n,"%02u:%02u",(unsigned)dtm.hour,(unsigned)dtm.minute);
     }else snprintf(out,n,"--:--");
 }
 static void shoulder_hint(float x,float y,const char *key,const char *label){
@@ -1497,7 +1506,7 @@ static void topbar(void){
     ui_icon(4,650,25,22);
     if(profile==1&&trophy_home_total>=0){char total[32];snprintf(total,sizeof total,"%lld",trophy_home_total);text(677,44,.68f,WHITE,total);}
 
-    text(842,44,1,WHITE,clock);
+    text(910-vita2d_pgf_text_width(font,1.f,clock),44,1,WHITE,clock);
 }
 static void brand_draw(float alpha){
     unsigned tint=opacity(C(255,255,255,(int)(255*fminf(1.f,alpha))));
@@ -1662,14 +1671,14 @@ static void home_draw(void){
 
 }
 #include "boot_manager.h"
-static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System"};
+static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System",NULL,NULL,NULL,"Date and Time"};
 /* Keep settings_group indices unchanged; presentation order is independent. */
 /* Only settings with a working local action or real read-only data remain. */
-#define SETTINGS_MENU_N 8
-static const int settings_map[SETTINGS_MENU_N]={0,1,7,8,3,2,4,5};
+#define SETTINGS_MENU_N 9
+static const int settings_map[SETTINGS_MENU_N]={0,1,7,8,3,2,9,4,5};
 static int settings_social_return;
-static const char *settings_menu_names[SETTINGS_MENU_N]={"Health and safety","Network","Notifications","Users","Sound and Screen","Themes","Language","System"};
-static void settings_menu_icon(int i,float x,float y){static const int sprites[]={1,4,5,6,11,12,19,21};settings_sprite(sprites[i],x,y,26);}
+static const char *settings_menu_names[SETTINGS_MENU_N]={"Health and safety","Network","Notifications","Users","Sound and Screen","Themes","Date and Time","Language","System"};
+static void settings_menu_icon(int i,float x,float y){static const int sprites[]={1,4,5,6,11,12,18,19,21};settings_sprite(sprites[i],x,y,26);}
 static float settings_list_scroll;
 /* Settings reference: 1352x782 -> 960x544, footer separator y=486.
  * Keep it independent from the transient home footer and within the safe area. */
@@ -1684,7 +1693,7 @@ static void settings_ref_footer(void){
     text(x+32,507,scale,WHITE,name);
     /* No PS Plus badge without confirmed entitlement. */
 }
-static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,7};return n[g];}
+static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,7,0,0,0,1};return g>=0&&g<10?n[g]:0;}
 static void page_title(const char *name){ui_fit_text(54,57,1.25f,852,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 #include "gallery.h"
@@ -1721,6 +1730,7 @@ static void settings_draw(void){
         else if(g==2){labels[0]="Moving background";values[0]=dynamic_theme?"On":"Off";labels[1]="Game backgrounds";values[1]=game_art?"On":"Off";}
         else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;}
         else if(g==4){for(int i=0;i<LANG_COUNT;i++){labels[i]=lang_names[i];values[i]=i==language?"✓":NULL;}}
+        else if(g==9){labels[0]="Time Format";values[0]=clock_12h?"12-hour":"24-hour";}
         else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install auto-start plugin";values[4]=ob_installed()?"Installed":"Off";labels[5]="Uninstall auto-start plugin";labels[6]="PS button opens VitaOrbis (Beta)";values[6]=ob_ps_enabled()&&ob_installed()?"On":"Off";}
         setting_selection(x,base+sub_focus*43.f,w);
         for(int i=0;i<n;i++)setting_line(x,base+i*43.f,w,labels[i],values[i],24);
@@ -2056,6 +2066,7 @@ static void input(unsigned p){
         int g=settings_group;
         if(p&SCE_CTRL_UP)settings_item=clamp(settings_item-1,settings_rows(g)-1);
         if(p&SCE_CTRL_DOWN)settings_item=clamp(settings_item+1,settings_rows(g)-1);
+        if(g==9&&(p&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT))&&!(p&SCE_CTRL_CROSS)){clock_12h=(p&SCE_CTRL_LEFT)!=0;clock_config(1);}
         if(g==3&&(settings_item==1||settings_item==3)&&(p&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT))){
             int *v=settings_item==1?&music_volume:&sfx_volume;*v=clamp(*v+((p&SCE_CTRL_RIGHT)?10:-10),100);music_save();
         }
@@ -2064,6 +2075,7 @@ static void input(unsigned p){
             else if(g==2){if(settings_item==0)dynamic_theme=!dynamic_theme;else game_art=!game_art;save_theme();}
             else if(g==3){if(settings_item==0)music_toggle();else if(settings_item==2){sfx_enabled=!sfx_enabled;music_save();}else {int *v=settings_item==1?&music_volume:&sfx_volume;*v=*v>=100?0:*v+10;music_save();}}
             else if(g==4){language=settings_item;locale_save();}
+            else if(g==9){clock_12h=!clock_12h;clock_config(1);}
             else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(settings_item==4)ob_change(1);else if(settings_item==5)ob_change(0);else if(settings_item==6)ob_toggle_ps();}
         }return;
     }else if(zone==LIBRARY){
@@ -2125,7 +2137,7 @@ int main(void){
     log_event("VitaOrbis 00.30 boot; optional auto-start test");flush_log();
     {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.30\n",v);fclose(v);}}
     account_name_local();
-    load_theme();locale_load();home_config(0);
+    load_theme();locale_load();home_config(0);clock_config(0);
     int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
     vita2d_set_vblank_wait(1);

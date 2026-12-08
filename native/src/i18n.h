@@ -4,6 +4,8 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"12-hour","12 horas","12 horas","12 heures","12 ore","12 Stunden"},
+{"24-hour","24 horas","24 horas","24 heures","24 ore","24 Stunden"},
 {"Device","Dispositivo","Dispositivo","Appareil","Dispositivo","Gerät"},
 {"Device battery level low.","Bateria do dispositivo fraca.","Nivel de batería del dispositivo bajo.","Batterie de l’appareil faible.","Batteria del dispositivo scarica.","Akkustand des Geräts niedrig."},
 {"Press the X button to use the device.","Pressione X para usar o dispositivo.","Pulsa X para usar el dispositivo.","Appuyez sur X pour utiliser l’appareil.","Premi X per usare il dispositivo.","Drücke X, um das Gerät zu verwenden."},
