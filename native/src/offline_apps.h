@@ -51,26 +51,12 @@ static void offline_poll(void){
 #include "store_local.h"
 static void offline_shutdown(void){camera_close();store_skin_free();}
 static void offline_enter(int k){if(k==SYS_STORE)store_reset();else if(k==SYS_BROWSER)browser_reset();else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
-/* Dedicated Store blue background, traced from the 01:01 reference.
- * Draw wide, curved ribbons as vertex strips, not the launcher theme. */
-static void store_wave(float shift,float width,unsigned inner){
-    enum{N=49};
-    vita2d_color_vertex *v=vita2d_pool_memalign(N*2*sizeof(*v),sizeof(float));if(!v)return;
-    for(int i=0;i<N;i++){
-        float x=i*20.f, d=(x-765.f)/555.f;
-        float y=30.f+156.f*d*d+shift+ui_y;
-        v[i*2]=(vita2d_color_vertex){x,y,.5f,opacity(inner)};
-        v[i*2+1]=(vita2d_color_vertex){x,y+width,.5f,opacity(C(13,75,181,0))};
-    }
-    vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,N*2);
-}
+/* Restore the exact procedural background used by the original Store.
+ * It is drawn once inside the isolated Store scene, never from a screenshot.
+ * scene_time is continuous across opening, loading and catalogue navigation
+ * and honors the existing dynamic theme setting. */
 static void store_background(void){
-    vita2d_texture *skin=(store_view==SV_BROWSE&&store_filter!=ST_FEATURED&&!store_game_spotlight()&&store_hot_tex)?store_hot_tex:store_blue_tex;
-    if(skin){float w=vita2d_texture_get_width(skin),h=vita2d_texture_get_height(skin);if(w>0&&h>0){vita2d_draw_texture_tint_part_scale(skin,0,ui_y,0,0,w,h,960/w,STORE_VIEW_H/h,opacity(0xffffffffu));return;}}
-    gradient(0,0,960,94,C(2,16,47,255),C(5,58,150,255));
-    gradient(0,94,960,450,C(5,58,150,255),C(4,27,111,255));
-    store_wave(0,48,C(9,116,202,105));store_wave(37,35,C(25,109,182,110));
-    store_wave(58,48,C(2,35,158,95));
+    backdrop(scene_time);
 }
 static void store_header(void){
     if(!store_skin_icon(SK_LOGO,48,27,17,23)){
