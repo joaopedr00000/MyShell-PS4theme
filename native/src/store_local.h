@@ -63,7 +63,11 @@ static void store_center(float x,float y,const char *s,const char *sample,float 
     text(x-w*.5f,y,sc,c,s);
 }
 static float store_age(void){return (ticks()-store_entered)/1000000.f;}
-static int store_loading(void){return store_age()<.65f;}
+/* Restore original Store entry timing (pre-catalog VitaOrbis). */
+#define STORE_LOAD_SECONDS 5.8f
+#define STORE_HEADER_SECONDS 3.7f
+#define STORE_ENTRY_FADE_SECONDS .28f
+static int store_loading(void){return store_age()<STORE_LOAD_SECONDS;}
 static int store_clamp(int x,int hi){return x<0?0:x>hi?(hi<0?0:hi):x;}
 static int store_catalog_kind(int k){return k==ST_APPS?APPLICATIONS:GAMES;}
 /* Keep the global classification unchanged. If no commercial games are
