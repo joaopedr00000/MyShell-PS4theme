@@ -6,6 +6,8 @@ enum {SV_BROWSE,SV_CATALOG,SV_PRODUCT,SV_SEARCH,SV_CART,SV_REDEEM,SV_PAYMENT};
 static int store_view,store_top,store_detail=-1,store_parent,store_gridtop,store_sort,store_popup,store_popup_pos,store_letter,store_search_col,store_query_len,store_cart_count,store_cart_pos,store_cart_parent;
 static int store_cart[MAX_APPS];
 static char store_query[32];
+static int store_game_sub;
+static const char *store_game_labels[]={"New","Pre-Orders","Popular","Deals","Genres","Catalog"};
 static uint64_t store_entered,store_transition;
 static float store_age(void){return (ticks()-store_entered)/1000000.f;}
 static int store_loading(void){return store_age()<.65f;}
@@ -36,7 +38,7 @@ static void store_rebuild(void){
     }
 }
 static void store_reset(void){
-    store_filter=store_focus=store_top=store_sort=0;store_detail=-1;store_cart_count=store_cart_pos=0;store_query_len=store_search_col=store_letter=0;store_query[0]=0;
+    store_filter=store_focus=store_top=store_sort=store_game_sub=0;store_detail=-1;store_cart_count=store_cart_pos=0;store_query_len=store_search_col=store_letter=0;store_query[0]=0;
     store_entered=ticks();store_change(SV_BROWSE);store_rebuild();log_event("store enter local_count=%d",store_count);
 }
 static void store_art_wanted(unsigned char *keep,int *queue,int *n,int *wanted){
@@ -86,7 +88,22 @@ static const float store_mx[]={0,315,450,315,450,630};
 static const float store_my[]={123,123,123,258,258,123};
 static const float store_mw[]={305,125,125,125,125,125};
 static const float store_mh[]={306,125,125,125,125,125};
+/* 03:20 Games Spotlight, with the original six-item left submenu. */
+static const float store_gx[]={210,705,705,210,345,480};
+static const float store_gy[]={68,68,203,338,338,338};
+static const float store_gw[]={485,125,125,125,125,350};
+static const float store_gh[]={260,125,125,125,125,125};
+static int store_game_spotlight(void){return store_filter==ST_GAMES&&(store_focus==1||store_focus==4||store_focus==5);}
+static void store_games_draw(void){
+    text(98,150,1.24f,WHITE,"Games");text(734,46,.82f,LIGHT,"Games Spotlight");
+    for(int j=0;j<6;j++){float y=202+j*45;box(74,y,126,36,C(27,75,147,210));text(83,y+24,.76f,WHITE,store_game_labels[j]);text(185,y+24,.75f,LIGHT,">");if(store_focus==5&&store_game_sub==j)outline(74,y,126,36);}
+    int first=(system_pos/6)*6;
+    for(int j=0;j<6&&first+j<store_count;j++)store_card(store_items[first+j],store_gx[j],store_gy[j],store_gw[j],store_gh[j],store_focus==1&&system_pos==first+j,0);
+    text(900,91,.82f,LIGHT,"Quick Links");
+    if(!store_count)centered(530,245,.9f,LIGHT,"No installed titles.");
+}
 static void store_mosaic(void){
+    if(store_game_spotlight()){store_games_draw();return;}
     if(!store_supported(store_filter)){if(store_filter==ST_REDEEM){text(320,245,1.0f,WHITE,"Redeem PlayStation Network Cards and Voucher Codes");}else if(store_filter==ST_PAYMENT){text(320,245,.92f,WHITE,"Add or edit payment methods.");}return;}
     int first=(system_pos/6)*6;float x=store_focus==1||store_focus==4?38:270;
     ui_fit_text(x+11,99,1.15f,650,WHITE,store_tabs[store_filter]);
@@ -96,7 +113,7 @@ static void store_mosaic(void){
 }
 /* Catalog grid: 01:40 and 03:40, two visible rows, original filter strip. */
 static void store_grid(void){
-    const char *heading=store_filter==ST_GAMES?"New Games":store_filter==ST_APPS?"Popular Apps":store_filter==ST_POPULAR?"Top Games":store_tabs[store_filter];
+    const char *heading=store_filter==ST_GAMES?(store_game_sub==2?"Top Games":store_game_sub==5?"Catalog":"New Games"):store_filter==ST_APPS?"Popular Apps":store_filter==ST_POPULAR?"Top Games":store_tabs[store_filter];
     text(87,112,.90f,LIGHT,"PS Vita");ui_fit_text(89,168,1.65f,510,WHITE,heading);
     if(store_count){int a=store_items[0];vita2d_texture *im=icon_for(a);box(625,60,260,126,C(4,25,76,255));if(im)fit_art(im,625,60,260,126,1);}
     box(0,206,960,36,C(1,15,56,230));box(0,206,960,1,C(160,195,255,65));box(0,241,960,1,C(160,195,255,65));
@@ -139,6 +156,7 @@ static void store_activate_rail(void){
     if(store_filter==ST_LIBRARY){move_zone(LIBRARY);return;}
     if(store_filter==ST_REDEEM){store_change(SV_REDEEM);return;}
     if(store_filter==ST_PAYMENT){store_change(SV_PAYMENT);return;}
+    if(store_filter==ST_GAMES){store_focus=5;return;}
     if(store_supported(store_filter)&&store_count){store_focus=1;return;}
     ref_unavailable();
 }
@@ -148,10 +166,30 @@ static void store_input(unsigned p){
         if(store_view==SV_PRODUCT){store_change(store_parent);return;}
         if(store_view==SV_CART){store_change(store_cart_parent);return;}
         if(store_view==SV_SEARCH||store_view==SV_REDEEM||store_view==SV_PAYMENT){store_change(SV_BROWSE);store_focus=0;store_rebuild();return;}
-        if(store_view==SV_CATALOG||store_focus==1||store_focus==4){store_change(SV_BROWSE);store_focus=0;return;}
+        if(store_view==SV_CATALOG&&store_filter==ST_GAMES){store_change(SV_BROWSE);store_focus=5;return;}
+        if(store_view==SV_CATALOG||store_focus==1||store_focus==4||store_focus==5){store_change(SV_BROWSE);store_focus=0;return;}
         move_zone(HOME);return;
     }
     if(store_loading())return;
+    if((p&SCE_CTRL_TRIANGLE)&&(store_view==SV_BROWSE||store_view==SV_CATALOG)){store_change(SV_BROWSE);store_focus=0;return;}
+    if(store_view==SV_BROWSE&&store_game_spotlight()){
+        if(store_focus==5){
+            if(p&SCE_CTRL_UP)store_game_sub=store_clamp(store_game_sub-1,5);
+            if(p&SCE_CTRL_DOWN)store_game_sub=store_clamp(store_game_sub+1,5);
+            if(p&SCE_CTRL_LEFT)store_focus=0;
+            if((p&SCE_CTRL_RIGHT)&&store_count){store_focus=1;return;}
+            if(p&SCE_CTRL_CROSS){if(store_game_sub==0||store_game_sub==2||store_game_sub==5){store_focus=1;store_change(SV_CATALOG);system_pos=store_gridtop=0;}else ref_unavailable();}return;
+        }
+        int k=system_pos%6,first=system_pos-k;
+        const int left[]={-1,0,0,-1,3,4},right[]={1,-1,-1,4,5,-1},up[]={0,1,1,0,0,2},down[]={3,2,5,3,4,5};
+        int v=k;
+        if(p&SCE_CTRL_LEFT){if(left[k]<0){store_focus=5;return;}v=left[k];}
+        if(p&SCE_CTRL_RIGHT){if(right[k]<0){if(first+6<store_count){system_pos=first+6;return;}}else v=right[k];}
+        if(p&SCE_CTRL_UP)v=up[k];if(p&SCE_CTRL_DOWN)v=down[k];
+        if(first+v<store_count)system_pos=first+v;
+        if((p&SCE_CTRL_CROSS)&&store_count)store_open_product(store_items[system_pos],SV_BROWSE);
+        return;
+    }
     if(store_view==SV_PRODUCT){if(p&SCE_CTRL_CROSS){if(store_parent==SV_CART){store_change(SV_CART);return;}if(!store_has(store_detail)&&store_cart_count<MAX_APPS)store_cart[store_cart_count++]=store_detail;store_cart_parent=store_parent;store_cart_pos=store_cart_count;store_change(SV_CART);log_event("store cart count=%d",store_cart_count);}return;}
     if(store_view==SV_CART){if(p&SCE_CTRL_UP)store_cart_pos=store_clamp(store_cart_pos-1,store_cart_count);if(p&SCE_CTRL_DOWN)store_cart_pos=store_clamp(store_cart_pos+1,store_cart_count);if(p&SCE_CTRL_CROSS){if(store_cart_pos>=store_cart_count)store_change(store_cart_parent);else store_open_product(store_cart[store_cart_pos],SV_CART);}return;}
     if(store_view==SV_REDEEM||store_view==SV_PAYMENT){if(p&SCE_CTRL_CROSS)ref_unavailable();return;}
@@ -193,6 +231,11 @@ static int store_touch(float x,float y){
     if(store_view==SV_SEARCH){if(x>=300&&x<=360&&y>=60&&y<=425){store_letter=store_clamp(store_letter+(int)roundf((y-220)/45.f),25);store_search_col=0;store_input(SCE_CTRL_CROSS);}else if(x>=409&&y>=105&&y<435){int j=(system_pos>8?system_pos-8:0)+(int)(y-105)/33;if(j<store_count){system_pos=j;store_search_col=1;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view==SV_CATALOG){if(store_popup){float px=store_popup==1?87:665;int j=(int)(y-242)/36;if(x>=px&&x<px+222&&y>=242&&j<(store_popup==1?2:3)){store_popup_pos=j;store_input(SCE_CTRL_CROSS);}else store_popup=0;return 1;}if(y>=206&&y<242){store_focus=x<450?2:3;store_input(SCE_CTRL_CROSS);return 1;}if(x>=86&&x<895&&y>=258&&y<476){int j=store_gridtop+(int)(y-258)/146*3+(int)(x-86)/270;if(j<store_count){system_pos=j;store_focus=1;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view!=SV_BROWSE)return 1;
+    if(store_game_spotlight()&&y>=68){
+        if(x>=74&&x<200&&y>=202&&y<463){int j=(int)(y-202)/45;if(j<6){store_game_sub=j;store_focus=5;store_input(SCE_CTRL_CROSS);}return 1;}
+        for(int j=0;j<6;j++)if(x>=store_gx[j]&&x<store_gx[j]+store_gw[j]&&y>=store_gy[j]&&y<store_gy[j]+store_gh[j]){int k=(system_pos/6)*6+j;if(k<store_count){system_pos=k;store_focus=1;store_open_product(store_items[k],SV_BROWSE);}return 1;}
+        return 1;
+    }
     if(y>=21&&y<65&&x>=257&&x<465){store_focus=x<370?2:3;store_input(SCE_CTRL_CROSS);return 1;}
     if(store_focus!=1&&store_focus!=4&&x<225&&y>=111&&y<461){int j=store_top+(int)(y-111)/35;if(j<STORE_TABS){int same=j==store_filter;store_focus=0;if(!same){store_filter=j;store_rebuild();}else store_activate_rail();}return 1;}
     float sx=store_focus==1||store_focus==4?38:270;
