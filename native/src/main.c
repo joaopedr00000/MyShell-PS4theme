@@ -88,6 +88,7 @@ static void move_zone(int z);
 enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME, POWER_MENU, SAFETY_MENU, SETTINGS_SUB, SOCIAL_PAGE, INFO_PAGE, GALLERY, PHOTO_VIEW, VIDEO_VIEW, SYSTEM_PAGE };
 enum {SYS_LIBRARY, SYS_GALLERY, SYS_STORE, SYS_NEWS, SYS_BROWSER, SYS_MEDIA, SYS_PLAYROOM,SYS_TV,SYS_NOW,SYS_CREATE_FOLDER};
 static int system_page,system_pos,media_mode,store_filter,store_focus,store_count,store_items[MAX_APPS];
+static void store_art_wanted(unsigned char *keep,int *queue,int *n,int *wanted);
 static int news_scroll;
 static int ref_page,ref_cursor,ref_notice,ref_social_tab,ref_social_rail=1;
 static float ref_page_mix;
@@ -942,7 +943,7 @@ static void prepare_art(void){
         if(zone==DETAILS&&selected==count+SYS_NEWS)news_art_wanted(keep,queue,&n);
         if(game_art&&zone!=FUNCTIONS&&selected<count)wanted=selected;
     }else if(zone==SYSTEM_PAGE&&system_page==SYS_STORE){
-        int first=(system_pos/8)*8;for(int i=first;i<store_count&&i<first+8;i++){int ix=store_items[i];keep[ix]=1;queue[n++]=ix;}
+        store_art_wanted(keep,queue,&n,&wanted);
     }else if(zone==LIBRARY){
         int first=(int)(lib_scroll/LIB_STEP);if(first<0)first=0;
         if(lib_count){int ix=lib_items[lib_pos];if(ix<count){keep[ix]=1;queue[n++]=ix;}}
@@ -2176,7 +2177,7 @@ int main(void){
         int osi=settings_item,oss=social_item,oz=zone,os=selected,of=function,op=profile,ot=setting,oc=cat,ol=lib_pos,ofocus=cat_focus,ovol=music_volume,oo=option_open,oop=option_pos;
         int browser_was_open=zone==SYSTEM_PAGE&&system_page==SYS_BROWSER&&browser_notice;
         int old_ref=ref_page,old_notice=ref_notice,old_ref_cursor=ref_cursor,old_ref_tab=ref_social_tab,old_rail=ref_social_rail;
-        int old_folder=folder_mode,old_folder_cursor=folder_cursor,old_sort=sort_open,old_sort_choice=sort_choice,old_power=power_pos,old_system=system_pos,old_store=store_filter,old_store_focus=store_focus,old_launch=launch_pending;
+        int old_folder=folder_mode,old_folder_cursor=folder_cursor,old_sort=sort_open,old_sort_choice=sort_choice,old_power=power_pos,old_system=system_pos,old_store=store_filter,old_store_focus=store_focus,old_launch=launch_pending,old_store_view=store_view,old_store_detail=store_detail,old_store_cart=store_cart_count,old_store_letter=store_letter;
         applied_ui_press=0;
         int egg_before=egg_kind;
         if(folder_ime){touch_reset();press=0;}else if(egg_kind){touch_reset();if(press&SCE_CTRL_CIRCLE)egg_finish();}else if(touch_update(press)){press=0;}else input(press);
@@ -2187,7 +2188,7 @@ int main(void){
         /* Sound is bound to the applied action and actual state transition,
            not raw pad input (touch invokes the same input function). */
         unsigned action=applied_ui_press;
-        int changed=oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||osi!=settings_item||oss!=social_item||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume||oo!=option_open||oop!=option_pos||old_ref!=ref_page||old_ref_cursor!=ref_cursor||old_ref_tab!=ref_social_tab||old_rail!=ref_social_rail||old_folder!=folder_mode||old_folder_cursor!=folder_cursor||old_sort!=sort_open||old_sort_choice!=sort_choice||old_power!=power_pos||old_system!=system_pos||old_store!=store_filter||old_store_focus!=store_focus||old_launch!=launch_pending;
+        int changed=oz!=zone||os!=selected||of!=function||op!=profile||ot!=setting||osi!=settings_item||oss!=social_item||oc!=cat||ol!=lib_pos||ofocus!=cat_focus||ovol!=music_volume||oo!=option_open||oop!=option_pos||old_ref!=ref_page||old_ref_cursor!=ref_cursor||old_ref_tab!=ref_social_tab||old_rail!=ref_social_rail||old_folder!=folder_mode||old_folder_cursor!=folder_cursor||old_sort!=sort_open||old_sort_choice!=sort_choice||old_power!=power_pos||old_system!=system_pos||old_store!=store_filter||old_store_focus!=store_focus||old_launch!=launch_pending||old_store_view!=store_view||old_store_detail!=store_detail||old_store_cart!=store_cart_count||old_store_letter!=store_letter;
         if(egg_kind||egg_before){login_sfx_due=0;}
         else if(browser_error_opened||(!old_notice&&ref_notice)){cue(FX_NEGATIVE_DIALOG);}
         else if(oz==WELCOME&&zone==LOGIN){cue(2);login_sfx_due=0;log_event("sfx profile picker confirm cue=2");}

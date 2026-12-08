@@ -4,6 +4,15 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Add Filter","Adicionar filtro","Añadir filtro","Ajouter un filtre","Aggiungi filtro","Filter hinzufügen"},
+{"Add to Cart","Adicionar ao carrinho","Añadir al carrito","Ajouter au panier","Aggiungi al carrello","In den Einkaufswagen"},
+{"In Cart","No carrinho","En el carrito","Dans le panier","Nel carrello","Im Einkaufswagen"},
+{"Continue Shopping","Continuar comprando","Seguir comprando","Continuer les achats","Continua gli acquisti","Weiter einkaufen"},
+{"Your cart is currently empty.","Seu carrinho está vazio.","Tu carrito está vacío.","Votre panier est vide.","Il carrello è vuoto.","Dein Einkaufswagen ist leer."},
+{"Subtotal","Subtotal","Subtotal","Sous-total","Subtotale","Zwischensumme"},
+{"Please select a character.","Selecione um caractere.","Selecciona un carácter.","Sélectionnez un caractère.","Seleziona un carattere.","Wähle ein Zeichen."},
+{"More","Mais","Más","Plus","Altro","Mehr"},
+{"Recommendations","Recomendações","Recomendaciones","Recommandations","Consigli","Empfehlungen"},
 {"12-hour","12 horas","12 horas","12 heures","12 ore","12 Stunden"},
 {"24-hour","24 horas","24 horas","24 heures","24 ore","24 Stunden"},
 {"Device","Dispositivo","Dispositivo","Appareil","Dispositivo","Gerät"},

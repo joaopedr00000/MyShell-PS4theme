@@ -49,17 +49,8 @@ static void offline_poll(void){
     }
 }
 static void offline_shutdown(void){camera_close();}
-/* Supplied 11.4s clip, 3.9/7.5/10.8s: loading, header, rail.
- * No live catalog, no game artwork, no fabricated cart or account. */
-static const char *store_tabs[]={"Featured","What's Hot","Deals","PS Plus","PS Now","Games","Add-Ons"};
-#define STORE_TABS 7
-static const int store_rows[]={146,181,216,355,390,460,495};
-static int store_top;
-static uint64_t store_entered;
-static float store_age(void){return (ticks()-store_entered)/1000000.f;}
-static int store_loading(void){return store_age()<5.8f;}
-static void store_rebuild(void){store_count=0;system_pos=0;if(store_filter<store_top)store_top=store_filter;if(store_filter>=store_top+11)store_top=store_filter-10;}
-static void offline_enter(int k){if(k==SYS_STORE){store_filter=store_focus=store_top=0;store_entered=ticks();store_rebuild();}else if(k==SYS_BROWSER){browser_reset();}else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
+#include "store_local.h"
+static void offline_enter(int k){if(k==SYS_STORE)store_reset();else if(k==SYS_BROWSER)browser_reset();else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 static void store_header(void){
     if(store_loading())gradient(0,0,960,80,C(0,0,15,240),C(0,0,30,0));
     else gradient(225,0,735,80,C(0,0,15,240),C(0,0,30,0));
@@ -84,23 +75,16 @@ static void offline_draw(void){
     if(system_page==SYS_STORE){
         float age=store_age();
         if(age<5.8f){if(age>=3.7f)store_header();store_wait(age);return;}
-        float a=ui_alpha;ui_alpha*=smooth01((age-5.8f)/.28f);
-        /* Measured from the user's 10.8s reference at 960x540.
-           Opaque navy rail, not a transparent near-black overlay. */
-        gradient(0,0,225,75,C(0,23,102,255),C(0,51,180,255));
-        gradient(0,75,225,71,C(0,51,180,255),C(0,24,110,255));
-        gradient(0,146,225,54,C(0,16,89,255),C(0,5,58,255));
-        gradient(0,200,225,40,C(0,5,58,255),C(0,2,53,255));
-        gradient(0,240,225,304,C(0,2,53,255),C(0,0,51,255));
-        ui_alpha=a;store_header();
-        ui_alpha=a*smooth01((age-5.8f)/.28f);
-        for(int i=store_top;i<STORE_TABS&&i<store_top+11;i++){
-            float y=100+(i-store_top)*38;int focus=i==store_filter&&store_focus==0;
-            if(focus){gradient(0,y,225,35,C(175,191,226,255),C(171,189,217,255));box(0,y,225,1,WHITE);box(0,y+34,225,1,C(219,236,255,255));}
-            text(49,y+23,.80f,focus?C(12,19,32,255):WHITE,store_tabs[i]);
-        }
-        box(222,100,1,418,C(190,215,255,75));box(222,100+store_top*418.f/STORE_TABS,2,418*11.f/STORE_TABS,LIGHT);
-        ui_alpha=a;return;
+        float a=ui_alpha;ui_alpha*=smooth01((ticks()-store_transition)/280000.f);
+        if(store_view!=SV_CART)store_header();
+        if(store_view==SV_BROWSE){if(store_focus!=1&&store_focus!=4)store_rail();store_mosaic();}
+        else if(store_view==SV_CATALOG)store_grid();
+        else if(store_view==SV_PRODUCT)store_product();
+        else if(store_view==SV_SEARCH)store_search_draw();
+        else if(store_view==SV_CART)store_cart_draw();
+        else if(store_view==SV_REDEEM){page_title("Redeem Codes");centered(480,225,.86f,WHITE,"Redeem PlayStation Network Cards and Voucher Codes");box(345,250,270,32,C(0,17,55,255));outline(345,250,270,32);}
+        else if(store_view==SV_PAYMENT){page_title("Payment Methods");centered(480,240,.9f,WHITE,"Add or edit payment methods.");}
+        store_footer(0);ui_alpha=a;return;
     }
     if(system_page==SYS_BROWSER){browser_draw();return;}
     box(0,0,960,544,C(0,0,0,255));if(cam_tex)fit_art(cam_tex,0,0,960,544,1);
@@ -111,30 +95,8 @@ static void offline_draw(void){
 }
 static void offline_input(unsigned p){
     if(system_page==SYS_BROWSER){browser_input(p);return;}
+    if(system_page==SYS_STORE){store_input(p);return;}
     if(p&SCE_CTRL_CIRCLE){if(system_page==SYS_PLAYROOM)camera_close();move_zone(HOME);return;}
-    if(system_page==SYS_STORE){
-        if(store_loading())return;
-        if(store_focus>=2){
-            if(p&SCE_CTRL_LEFT)store_focus=2;
-            if(p&SCE_CTRL_RIGHT)store_focus=3;
-            if(p&SCE_CTRL_DOWN){store_focus=0;return;}
-            if((p&SCE_CTRL_CROSS)&&store_focus==3){ref_unavailable();return;}if((p&SCE_CTRL_CROSS)&&store_focus==2){if(!egg_try(2,0)){ref_unavailable();cue(FX_NEGATIVE_DIALOG);}}
-            return;
-        }
-        if(!store_focus){
-            int old=store_filter;
-            if(p&SCE_CTRL_UP){if(store_filter==0){store_focus=2;return;}store_filter--;}
-            if((p&SCE_CTRL_DOWN)&&store_filter<STORE_TABS-1)store_filter++;
-            if(old!=store_filter)store_rebuild();
-            if(store_count&&(p&(SCE_CTRL_RIGHT|SCE_CTRL_CROSS)))store_focus=1;else if(p&SCE_CTRL_CROSS)ref_unavailable();
-        }else{
-            if(p&SCE_CTRL_LEFT){if(system_pos%4==0){store_focus=0;return;}system_pos--;}
-            if((p&SCE_CTRL_RIGHT)&&system_pos+1<store_count)system_pos++;
-            if(p&SCE_CTRL_UP){if(system_pos%8<4){store_focus=2;return;}system_pos-=4;}
-            if((p&SCE_CTRL_DOWN)&&system_pos+4<store_count)system_pos+=4;
-            if((p&SCE_CTRL_CROSS)&&store_count){option_app=store_items[system_pos];info_parent=SYSTEM_PAGE;info_scroll=0;move_zone(INFO_PAGE);}
-        }return;
-    }
     else {if(p&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){camera_close();cam_device=1-cam_device;camera_open();}if(p&SCE_CTRL_TRIANGLE){cam_effect=(cam_effect+1)%4;if(cam_opened)sceCameraSetEffect(cam_device,cam_effect);}if(p&SCE_CTRL_CROSS)cam_symbol++;
         if(p&SCE_CTRL_LEFT&&cam_x>50)cam_x-=20;if(p&SCE_CTRL_RIGHT&&cam_x<910)cam_x+=20;if(p&SCE_CTRL_UP&&cam_y>80)cam_y-=20;if(p&SCE_CTRL_DOWN&&cam_y<440)cam_y+=20;}
 }
