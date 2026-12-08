@@ -75,12 +75,12 @@ static void store_rail(void){
 static void store_mosaic(void){
     if(!store_supported(store_filter)){if(store_filter==ST_REDEEM){text(320,245,1.0f,WHITE,"Redeem PlayStation Network Cards and Voucher Codes");}else if(store_filter==ST_PAYMENT){text(320,245,.92f,WHITE,"Add or edit payment methods.");}return;}
     if(!store_count)return;
-    int first=(system_pos/6)*6;float x=store_focus==1?38:267;
+    int first=(system_pos/6)*6;float x=store_focus==1||store_focus==4?38:267;
     ui_fit_text(x,91,1.05f,650,WHITE,store_tabs[store_filter]);
     /* One large tile, two stacked tiles, and three lower tiles: 01:04 / 03:20. */
     const float xx[]={0,304,304,0,152,304},yy[]={112,112,224,338,338,338},ww[]={298,146,146,146,146,146},hh[]={220,106,108,120,120,120};
     for(int j=0;j<6&&first+j<store_count;j++)store_card(store_items[first+j],x+xx[j],yy[j],ww[j],hh[j],store_focus==1&&system_pos==first+j,0);
-    float mx=x+456;if(mx+130<=960&&first+6<store_count){box(mx,112,130,220,C(30,75,155,200));centered(mx+65,222,2.4f,WHITE,">");centered(mx+65,263,.84f,WHITE,"More");if(store_focus==4)outline(mx,112,130,220);}
+    float mx=x+456;if(mx+130<=960&&store_focus!=0){box(mx,112,130,220,C(30,75,155,200));centered(mx+65,222,2.4f,WHITE,">");centered(mx+65,263,.84f,WHITE,"More");if(store_focus==4)outline(mx,112,130,220);}
 }
 static void store_grid(void){
     ui_fit_text(85,100,1.3f,560,WHITE,store_filter==ST_GAMES?"New Games":store_filter==ST_APPS?"Popular Apps":store_tabs[store_filter]);
@@ -112,7 +112,7 @@ static void store_search_draw(void){
 static void store_cart_draw(void){
     text(53,55,1.3f,WHITE,"Cart");box(0,65,960,1,C(150,190,240,65));text(630,100,1.05f,WHITE,"Subtotal");text(835,100,.88f,WHITE,"$0.00");box(630,112,270,1,LIGHT);
     if(!store_cart_count)centered(340,245,1.0f,WHITE,"Your cart is currently empty.");
-    else for(int j=0;j<store_cart_count&&j<5;j++)store_card(store_cart[j],72,90+j*73,490,67,j==store_cart_pos,1);
+    else {int first=store_cart_pos>=5?store_cart_pos-4:0;if(store_cart_pos==store_cart_count&&first>0)first--;for(int j=first;j<store_cart_count&&j<first+5;j++)store_card(store_cart[j],72,90+(j-first)*73,490,67,j==store_cart_pos,1);}
     box(630,390,270,39,C(45,91,171,255));if(store_cart_pos==store_cart_count||!store_cart_count)outline(630,390,270,39);centered(765,415,.85f,WHITE,"Continue Shopping");
 }
 static void store_open_product(int a,int parent){if(a<0||a>=count)return;store_detail=a;store_parent=parent;store_change(SV_PRODUCT);}
@@ -135,7 +135,7 @@ static void store_input(unsigned p){
         move_zone(HOME);return;
     }
     if(store_loading())return;
-    if(store_view==SV_PRODUCT){if(p&SCE_CTRL_CROSS){if(!store_has(store_detail)&&store_cart_count<MAX_APPS)store_cart[store_cart_count++]=store_detail;store_open_cart();}return;}
+    if(store_view==SV_PRODUCT){if(p&SCE_CTRL_CROSS){if(store_parent==SV_CART){store_change(SV_CART);return;}if(!store_has(store_detail)&&store_cart_count<MAX_APPS)store_cart[store_cart_count++]=store_detail;store_cart_parent=store_parent;store_cart_pos=store_cart_count;store_change(SV_CART);}return;}
     if(store_view==SV_CART){if(p&SCE_CTRL_UP)store_cart_pos=store_clamp(store_cart_pos-1,store_cart_count);if(p&SCE_CTRL_DOWN)store_cart_pos=store_clamp(store_cart_pos+1,store_cart_count);if(p&SCE_CTRL_CROSS){if(store_cart_pos>=store_cart_count)store_change(store_cart_parent);else store_open_product(store_cart[store_cart_pos],SV_CART);}return;}
     if(store_view==SV_REDEEM||store_view==SV_PAYMENT){if(p&SCE_CTRL_CROSS)ref_unavailable();return;}
     if(store_view==SV_SEARCH){
@@ -171,7 +171,7 @@ static void store_input(unsigned p){
 static int store_touch(float x,float y){
     if(store_loading())return 1;
     if(store_view==SV_PRODUCT){if(x>=78&&x<=294&&y>=330&&y<=368)store_input(SCE_CTRL_CROSS);return 1;}
-    if(store_view==SV_CART){if(x>=630&&x<=900&&y>=390&&y<=429){store_cart_pos=store_cart_count;store_input(SCE_CTRL_CROSS);}else if(x>=72&&x<=562&&y>=90&&y<455){int j=(y-90)/73;if(j<store_cart_count){store_cart_pos=j;store_input(SCE_CTRL_CROSS);}}return 1;}
+    if(store_view==SV_CART){if(x>=630&&x<=900&&y>=390&&y<=429){store_cart_pos=store_cart_count;store_input(SCE_CTRL_CROSS);}else if(x>=72&&x<=562&&y>=90&&y<455){int first=store_cart_pos>=5?store_cart_pos-4:0;if(store_cart_pos==store_cart_count&&first>0)first--;int j=first+(int)(y-90)/73;if(j<store_cart_count){store_cart_pos=j;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view==SV_SEARCH){if(x>=300&&x<=360&&y>=60&&y<=425){store_letter=store_clamp(store_letter+(int)roundf((y-220)/45.f),25);store_search_col=0;store_input(SCE_CTRL_CROSS);}else if(x>=409&&y>=105&&y<435){int j=(system_pos>8?system_pos-8:0)+(int)(y-105)/33;if(j<store_count){system_pos=j;store_search_col=1;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view==SV_CATALOG){if(store_popup){float px=store_popup==1?82:665;int j=(int)(y-183)/36;if(x>=px&&x<px+222&&y>=183&&j<(store_popup==1?2:3)){store_popup_pos=j;store_input(SCE_CTRL_CROSS);}else store_popup=0;return 1;}if(y>=148&&y<183){store_focus=x<450?2:3;store_input(SCE_CTRL_CROSS);return 1;}if(x>=82&&x<883&&y>=195&&y<465){int j=store_gridtop+(int)(y-195)/90*3+(int)(x-82)/267;if(j<store_count){system_pos=j;store_focus=1;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view!=SV_BROWSE)return 1;
