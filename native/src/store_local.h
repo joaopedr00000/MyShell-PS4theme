@@ -130,7 +130,7 @@ static void store_footer(int back_only){
     if(store_view!=SV_CART){store_hint(SK_TRI,RB_TRIANGLE,205,478,16,16);store_label(225,492,"Menu","Menu",39,55,LIGHT);}
     float ox=285;
     if(store_view==SV_CATALOG){text(285,492,.68f,LIGHT,"L2 Filter");text(371,492,.68f,LIGHT,"R2 Sort");ox=450;}
-    if(store_view!=SV_CART){store_hint(SK_OPT,RB_START,ox,480,36,13);store_label(ox+39,492,"Health / Privacy / Terms","Health / Privacy / Terms",164,690-ox-39,LIGHT);}
+    if(store_view!=SV_CART){ref_button(RB_START,ox,480,36,13);store_label(ox+39,492,"Health / Privacy / Terms","Health / Privacy / Terms",164,690-ox-39,LIGHT);}
     if(profile==1&&avatar_tex)fit_art(avatar_tex,710,476,24,24,1);else glyph(I_USER,710,476,24,LIGHT);
     const char *name=profile==2?"Guest":profile==0?"New User":player_name;
     store_label(739,492,name,"Enter",35,185,LIGHT);
