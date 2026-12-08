@@ -51,17 +51,39 @@ static void offline_poll(void){
 static void offline_shutdown(void){camera_close();}
 #include "store_local.h"
 static void offline_enter(int k){if(k==SYS_STORE)store_reset();else if(k==SYS_BROWSER)browser_reset();else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
+/* Dedicated Store blue background, traced from the 01:01 reference.
+ * Draw wide, curved ribbons as vertex strips, not the launcher theme. */
+static void store_wave(float shift,float width,unsigned inner){
+    enum{N=49};
+    vita2d_color_vertex *v=vita2d_pool_memalign(N*2*sizeof(*v),sizeof(float));if(!v)return;
+    for(int i=0;i<N;i++){
+        float x=i*20.f, d=(x-765.f)/555.f;
+        float y=30.f+156.f*d*d+shift+ui_y;
+        v[i*2]=(vita2d_color_vertex){x,y,.5f,opacity(inner)};
+        v[i*2+1]=(vita2d_color_vertex){x,y+width,.5f,opacity(C(13,75,181,0))};
+    }
+    vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLE_STRIP,v,N*2);
+}
+static void store_background(void){
+    gradient(0,0,960,94,C(2,16,47,255),C(5,58,150,255));
+    gradient(0,94,960,450,C(5,58,150,255),C(4,27,111,255));
+    store_wave(0,48,C(9,116,202,105));store_wave(37,35,C(25,109,182,110));
+    store_wave(58,48,C(2,35,158,95));
+}
 static void store_header(void){
-    gradient(0,0,960,80,C(0,0,15,210),C(0,0,30,0));
-    ui_icon(15,49,27,17);text(71,45,.89f,WHITE,"PlayStation™Store");
+    gradient(0,0,960,76,C(0,0,15,190),C(0,0,30,0));
+    /* The bundled Store texture also contains a label. Crop to the bag only. */
+    if(ui_tex[15]){float tw=vita2d_texture_get_width(ui_tex[15]),th=vita2d_texture_get_height(ui_tex[15]);if(tw>0&&th>0)vita2d_draw_texture_tint_part_scale(ui_tex[15],49,27+ui_y,0,0,tw,th*.69f,14/tw,20/(th*.69f),opacity(0xffffffffu));}
+    else {box(49,31,13,16,C(22,148,204,255));Glyph bag={.x=49,.y=25+ui_y,.k=.6f,.color=opacity(WHITE)};arc(&bag,10,11,5,3.14159f,6.28318f,10);if(bag.n){vita2d_color_vertex *v=vita2d_pool_memalign(bag.n*sizeof(*v),sizeof(float));if(v){memcpy(v,bag.v,bag.n*sizeof(*v));vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,v,bag.n);}}}
+    ui_fit_text(71,45,.98f,176,LIGHT,"PlayStation®Store");
     Glyph g={.x=264,.y=30+ui_y,.k=.70f,.color=opacity(WHITE)};
     arc(&g,9,9,7,0,6.2831853f,20);stroke(&g,14,14,22,22);
     if(g.n){vita2d_color_vertex *v=vita2d_pool_memalign(g.n*sizeof(*v),sizeof(float));if(v){memcpy(v,g.v,g.n*sizeof(*v));vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,v,g.n);}}
-    text(285,45,.89f,WHITE,"Search");
-    Glyph cart={.x=380,.y=29+ui_y,.k=.70f,.color=opacity(WHITE)};
+    ui_fit_text(277,45,.98f,91,LIGHT,"Search");
+    Glyph cart={.x=374,.y=29+ui_y,.k=.70f,.color=opacity(WHITE)};
     float p[]={1,2,4,2,7,16,19,16,22,6,5,6};poly(&cart,p,6,0);arc(&cart,9,20,1.5f,0,6.2831853f,10);arc(&cart,19,20,1.5f,0,6.2831853f,10);stroke(&cart,7,11,21,11);
     if(cart.n){vita2d_color_vertex *v=vita2d_pool_memalign(cart.n*sizeof(*v),sizeof(float));if(v){memcpy(v,cart.v,cart.n*sizeof(*v));vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,v,cart.n);}}
-    text(403,45,.89f,WHITE,"Cart");
+    ui_fit_text(396,45,.98f,112,LIGHT,"Cart");
     if(store_view==SV_BROWSE&&store_focus==2&&!store_loading())outline(257,21,94,31);
     if(store_view==SV_BROWSE&&store_focus==3&&!store_loading())outline(374,21,70,31);
 }
@@ -73,17 +95,18 @@ static void store_wait(float age){
 static void offline_draw(void){
     if(system_page==SYS_STORE){
         float age=store_age();
-        if(store_loading()){store_wait(age);return;}
-        float a=ui_alpha;ui_alpha*=smooth01((ticks()-store_transition)/280000.f);
-        if(store_view!=SV_CART&&store_view!=SV_PRODUCT)store_header();
-        if(store_view==SV_BROWSE){if(store_focus!=1&&store_focus!=4&&store_focus!=5)store_rail();store_mosaic();}
+        float a=ui_alpha,sy=ui_y;ui_alpha=1.f;ui_y=0.f;
+        if(store_view!=SV_PRODUCT)store_background();
+        if(store_loading()){store_wait(age);ui_alpha=a;ui_y=sy;return;}
+        if(store_view==SV_BROWSE){store_mosaic();if(store_focus!=1&&store_focus!=4&&store_focus!=5)store_rail();}
         else if(store_view==SV_CATALOG)store_grid();
         else if(store_view==SV_PRODUCT)store_product();
         else if(store_view==SV_SEARCH)store_search_draw();
         else if(store_view==SV_CART)store_cart_draw();
         else if(store_view==SV_REDEEM){page_title("Redeem Codes");centered(480,225,.86f,WHITE,"Redeem PlayStation Network Cards and Voucher Codes");box(345,250,270,32,C(0,17,55,255));outline(345,250,270,32);}
         else if(store_view==SV_PAYMENT){page_title("Payment Methods");centered(480,240,.9f,WHITE,"Add or edit payment methods.");}
-        if(store_view!=SV_PRODUCT)store_footer(0);ui_alpha=a;return;
+        if(store_view==SV_BROWSE||store_view==SV_SEARCH)store_header();
+        if(store_view!=SV_PRODUCT)store_footer(0);ui_alpha=a;ui_y=sy;return;
     }
     if(system_page==SYS_BROWSER){browser_draw();return;}
     box(0,0,960,544,C(0,0,0,255));if(cam_tex)fit_art(cam_tex,0,0,960,544,1);
