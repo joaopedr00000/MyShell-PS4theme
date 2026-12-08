@@ -76,7 +76,7 @@ static void offline_draw(void){
         if(store_loading()){store_wait(age);return;}
         float a=ui_alpha;ui_alpha*=smooth01((ticks()-store_transition)/280000.f);
         if(store_view!=SV_CART&&store_view!=SV_PRODUCT)store_header();
-        if(store_view==SV_BROWSE){if(store_focus!=1&&store_focus!=4)store_rail();store_mosaic();}
+        if(store_view==SV_BROWSE){if(store_focus!=1&&store_focus!=4&&store_focus!=5)store_rail();store_mosaic();}
         else if(store_view==SV_CATALOG)store_grid();
         else if(store_view==SV_PRODUCT)store_product();
         else if(store_view==SV_SEARCH)store_search_draw();
