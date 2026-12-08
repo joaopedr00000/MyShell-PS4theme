@@ -1482,7 +1482,7 @@ static void welcome_draw(void){
     else {float x=400+(55-400)*m,y=280+(79-280)*m;text(x,y,1.75f,C(255,255,255,(int)(255*a)),"PS VITA");}}
     float f=smooth01((age-1.05f)/.35f);
     centered(480,252,1.05f,C(255,255,255,(int)(255*f)),"Welcome Back to PlayStation");
-    centered(480,291,.80f,C(255,255,255,(int)(255*f)),"Press the X button to use the controller.");
+    centered(480,291,.80f,C(255,255,255,(int)(255*f)),"Press the X button to use the device.");
 }
 static void login_draw(void){
     if(!shared_intro_brand)brand_draw(1.f);
@@ -2069,6 +2069,7 @@ static void input(unsigned p){
 #include "folders.h"
 #include "walkthrough_ui.h"
 #include "touch_ui.h"
+#include "battery_notice.h"
 int main(void){
     sceIoMkdir(DATA,0777);sceIoMkdir(DATA "/covers",0777);sceIoMkdir(DATA "/backgrounds",0777);
     sceIoRemove(DATA "/previous.log");sceIoRename(DATA "/session.log",DATA "/previous.log");
@@ -2083,9 +2084,9 @@ int main(void){
     vita2d_set_vblank_wait(1);
     font=vita2d_load_default_pgf();if(!font){log_event("font load failed");vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
-    welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();
+    welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();battery_assets_load();battery_load_state();
     folder_load();scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT,SCE_TOUCH_SAMPLING_STATE_START);
-    sceIoRemove(OB_EXIT);if(ob_take_return()){home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
+    sceIoRemove(OB_EXIT);if(ob_take_return()){battery_home_request=1;home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
     start_loader();load_effects();avatar_start();social_start();meta_start();trophy_art_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
@@ -2096,7 +2097,7 @@ int main(void){
         if(start>=next_plugin_check){next_plugin_check=start+500000;
             if(ob_take_return()){
                 if(egg_kind)egg_finish();
-                login_sfx_due=0;
+                login_sfx_due=0;battery_home_request=1;
                 folder_mode=0;ref_page=ref_notice=0;if(folder_ime)sceImeDialogAbort();
                 if(zone==VIDEO_VIEW){media_video_pending=-1;movie_close();}
                 home_pos=1;news_build();move_zone(HOME);page_from=HOME;page_age=1.f;home_sync();avatar_resume();log_event("plugin return: direct home profile=%d",profile);
@@ -2132,7 +2133,7 @@ int main(void){
         else if(browser_error_opened||(!old_notice&&ref_notice)){cue(FX_NEGATIVE_DIALOG);}
         else if(oz==WELCOME&&zone==LOGIN){cue(2);login_sfx_due=0;log_event("sfx profile picker confirm cue=2");}
         else if(oz==LOGIN&&zone==HOME){
-            cue(2);login_sfx_due=start+900000ULL;
+            battery_home_request=1;cue(2);login_sfx_due=start+900000ULL;
             log_event("sfx profile accepted; login cue=5 scheduled after home presentation");
         }
         else if(oz==POWER_MENU&&zone==LOGIN){cue(10);login_sfx_due=0;}
@@ -2160,6 +2161,7 @@ int main(void){
             else if(start>=login_sfx_due){cue(5);login_sfx_due=0;log_event("sfx login cue=5 home visible");}
         }
         if(!running)break;
+        battery_poll(start);
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
         avatar_poll();social_poll();meta_poll();trophy_art_poll();gallery_poll();offline_poll();egg_tick();update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt;
@@ -2197,6 +2199,7 @@ int main(void){
         if(strcmp(last_status,status)){snprintf(last_status,sizeof last_status,"%s",status);status_frames=210;}
         if(status_frames>0){status_frames--;if(zone!=LOGIN&&zone!=WELCOME){box(65,454,830,34,C(4,26,72,185));text(77,478,.76,LIGHT,status);}}
         egg_draw();
+        battery_draw(start);
         vita2d_end_drawing();
         if(folder_ime){vita2d_common_dialog_update();folder_ime_poll();}
         /* libvita2d resets its transient vertex pool at the next scene. */
@@ -2216,5 +2219,5 @@ int main(void){
     }
     egg_finish();offline_shutdown();gallery_shutdown();music_shutdown();free_effects();stop_loader();trophy_art_shutdown();social_shutdown();meta_shutdown();avatar_shutdown();
     log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
-    clear_icons();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
+    clear_icons();battery_assets_free();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
 }

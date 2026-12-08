@@ -4,6 +4,9 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Device","Dispositivo","Dispositivo","Appareil","Dispositivo","Gerät"},
+{"Device battery level low.","Bateria do dispositivo fraca.","Nivel de batería del dispositivo bajo.","Batterie de l’appareil faible.","Batteria del dispositivo scarica.","Akkustand des Geräts niedrig."},
+{"Press the X button to use the device.","Pressione X para usar o dispositivo.","Pulsa X para usar el dispositivo.","Appuyez sur X pour utiliser l’appareil.","Premi X per usare il dispositivo.","Drücke X, um das Gerät zu verwenden."},
 {"Your Communities","Suas comunidades","Tus comunidades","Vos communautés","Le tue community","Deine Communities"},
 {"Parties","Grupos","Grupos","Partys","Party","Partys"},
 {"Players","Jogadores","Jugadores","Joueurs","Giocatori","Spieler"},
