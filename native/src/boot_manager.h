@@ -67,8 +67,29 @@ static void ob_change(int install){
     if(install){
         size_t n=0;char *b=ob_read("app0:/plugins/VitaOrbisBoot.suprx",&n,2*1024*1024);
         if(!b||n<64){free(b);snprintf(status,sizeof status,"Plugin missing from this VPK");return;}
-        if(ob_exists(OB_PLUGIN)){size_t oldn=0;char *old=ob_read(OB_PLUGIN,&oldn,2*1024*1024);int same=old&&oldn==n&&!memcmp(b,old,n);free(old);if(!same){free(b);snprintf(status,sizeof status,"Remove previous plugin first");return;}}
-        else if(!ob_write(OB_PLUGIN,b,n)){free(b);sceIoRemove(OB_PLUGIN);snprintf(status,sizeof status,"Plugin copy failed");return;}
+        if(ob_exists(OB_PLUGIN)){
+            size_t oldn=0;char *old=ob_read(OB_PLUGIN,&oldn,2*1024*1024);
+            int same=old&&oldn==n&&!memcmp(b,old,n);
+            if(!same){
+                const char *tmp=OB_PLUGIN ".new",*backup=OB_PLUGIN ".previous";
+                int ok=old&&oldn>=64&&ob_write(tmp,b,n);
+                size_t vn=0;char *v=ok?ob_read(tmp,&vn,2*1024*1024):NULL;
+                ok=v&&vn==n&&!memcmp(v,b,n);free(v);
+                if(ok&&!ob_exists(backup))ok=ob_write(backup,old,oldn);
+                if(ok){
+                    /* Do not remove the running module; replace only on-disk file. */
+                    const char *rollback=OB_PLUGIN ".rollback";
+                    if(ob_exists(rollback))ok=0;
+                    else if(sceIoRename(OB_PLUGIN,rollback)<0)ok=0;
+                    else if(sceIoRename(tmp,OB_PLUGIN)<0){sceIoRename(rollback,OB_PLUGIN);ok=0;}
+                    else sceIoRemove(rollback);
+                }
+                sceIoRemove(tmp);
+                if(!ok){free(old);free(b);snprintf(status,sizeof status,"Plugin copy failed");return;}
+                log_event("boot plugin upgraded; reboot required");
+            }
+            free(old);
+        }else if(!ob_write(OB_PLUGIN,b,n)){free(b);sceIoRemove(OB_PLUGIN);snprintf(status,sizeof status,"Plugin copy failed");return;}
         free(b);
     }
     ob_cached=-1;

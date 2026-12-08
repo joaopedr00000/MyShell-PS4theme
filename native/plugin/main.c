@@ -2,6 +2,7 @@
    Poll AppMgr, wait for a stable LiveArea, and bound each launch attempt. */
 #include <vitasdk.h>
 #include <string.h>
+#include <stdio.h>
 #define DIR "ux0:/data/VitaOrbis"
 #define TITLE "ORBS00001"
 #define SHELL "NPXS10079"
@@ -20,27 +21,34 @@ static unsigned held(void){SceCtrlData p={0};sceCtrlPeekBufferPositive(0,&p,1);r
    25 ms samples, real elapsed time, and a post-release grace reject chords. */
 static unsigned ps_down,ps_cancel,ps_grace;
 static uint64_t ps_start,ps_release,ps_until;
-static int ps_ready;
+static int ps_ready,ps_read_error;
+static void note_rc(const char *tag,int rc){char msg[128];snprintf(msg,sizeof msg,"%s rc=%08X",tag,(unsigned)rc);note(msg);}
 static void ps_reset(void){ps_down=ps_cancel=ps_grace=ps_ready=0;ps_start=ps_release=ps_until=0;}
 static void ps_sample(void){
     SceCtrlData pad={0};
-    if(sceCtrlPeekBufferPositive(0,&pad,1)<=0){ps_reset();return;}
+    /* Extended peek observes buttons intercepted by common dialogs/IME.
+       Combine with ordinary peek, without consuming input or installing hooks. */
+    SceCtrlData normal={0};
+    int ex=sceCtrlPeekBufferPositiveExt(0,&pad,1),nr=sceCtrlPeekBufferPositive(0,&normal,1);
+    if(ex<=0&&nr<=0){if(!ps_read_error){note_rc("PS extended peek",ex);note_rc("PS normal peek",nr);ps_read_error=1;}ps_reset();return;}
+    if(ps_read_error){note("PS sampling recovered");ps_read_error=0;}
+    if(nr>0)pad.buttons|=normal.buttons;
     unsigned keys=pad.buttons;uint64_t now=sceKernelGetProcessTimeWide();
     unsigned ps=keys&SCE_CTRL_PSBUTTON;
-    unsigned chord=keys&0x0000ffffu;
+    unsigned chord=keys&(0x0000ffffu|SCE_CTRL_VOLUP|SCE_CTRL_VOLDOWN);
     if(ps){
-        if(!ps_down){ps_down=1;ps_cancel=0;ps_start=now;ps_ready=ps_grace=0;}
+        if(!ps_down){ps_down=1;ps_cancel=0;ps_start=now;ps_ready=ps_grace=0;note("PS down observed");}
         if(chord||now-ps_start>350000)ps_cancel=1;
     }else if(ps_down){
-        if(!ps_cancel&&!chord&&now-ps_start>=25000&&now-ps_start<=350000){ps_grace=1;ps_release=now;}
-        else ps_grace=0;
+        if(!ps_cancel&&!chord&&now-ps_start<=350000){ps_grace=1;ps_release=now;}
+        else {ps_grace=0;note("PS hold/chord rejected");}
         ps_down=0;
     }
     if(ps_grace){
         if(chord||ps){ps_grace=0;}
-        else if(now-ps_release>=200000){ps_grace=0;ps_ready=1;ps_until=now+1500000;}
+        else if(now-ps_release>=200000){ps_grace=0;ps_ready=1;ps_until=now+3000000;note("PS short press accepted; awaiting LiveArea");}
     }
-    if(ps_ready&&now>ps_until)ps_ready=0;
+    if(ps_ready&&now>ps_until){ps_ready=0;note("PS request expired before LiveArea");}
 }
 /* Keep the known-working 16-slot cold-boot query from build 44.
    The explicit handoff supplements tracking only after the launcher is seen. */
@@ -56,7 +64,7 @@ static int loop(SceSize n,void *arg){
     char tracked[16]={0},target[10]={0};SceUID tracked_pid=-1;
     int request=0,request_age=0,cold=1,blocked_logged=0;
     int ps_wait=0,ps_from_app=0,ps_was_enabled=0;
-    note("VitaOrbisBoot v4 started (v3 return, optional PS shortcut)");
+    note("VitaOrbisBoot v5 started (extended PS peek, bounded redirect)");
     while(!stop){
         int ps_enabled=!cold&&!session_off&&exists(DIR "/boot.ps");
         if(ps_enabled!=ps_was_enabled){ps_reset();ps_from_app=0;ps_was_enabled=ps_enabled;note(ps_enabled?"PS shortcut enabled":"PS shortcut disabled");}
@@ -74,7 +82,8 @@ static int loop(SceSize n,void *arg){
         int explicit_exit=exists(DIR "/boot.exit");
         if(explicit_exit){ps_reset();ps_wait=ps_from_app=0;armed=waiting=returning=request=0;tracked_pid=-1;stable=0;seen_orbis=0;sceIoRemove(DIR "/boot.launch");sceIoRemove(DIR "/boot.return");if((known&&strcmp(fg,TITLE))||!ids[0])sceIoRemove(DIR "/boot.exit");continue;}
         if(known&&!strcmp(fg,TITLE)){
-            ps_reset();ps_wait=ps_from_app=0;
+            /* Keep short-press intent until LiveArea becomes observable. */
+            if(ps_wait){ps_reset();ps_wait=ps_from_app=0;note("PS launch observed");}
             cold=0;
             if(!seen_orbis||waiting){note("launcher observed");seen_orbis=1;armed=1;waiting=0;stable=0;}
             if(read_request(target)){if(!request){request=1;request_age=0;note("launch intent");note(target);}}
@@ -83,6 +92,7 @@ static int loop(SceSize n,void *arg){
             if(tracked_pid>0&&!alive(tracked_pid,tracked)){request=returning=0;tracked_pid=-1;sceIoRemove(DIR "/boot.launch");}
             continue;
         }
+        if(ps_ready&&known&&strcmp(fg,SHELL)){note("PS pending foreground:");note(fg);}
         if(waiting){if(++wait_ticks>=40){waiting=0;armed=0;sceIoRemove(DIR "/boot.return");note("launch not confirmed; stopped");}continue;}
         /* Separate bounded PS path: leave the proven V3 boot/exit state alone.
            A short press must be followed by the real LiveArea foreground.
@@ -100,7 +110,9 @@ static int loop(SceSize n,void *arg){
                     mark(DIR "/boot.return");
                     if(exists(DIR "/boot.return")){
                         note(ps_from_app?"PS short press after app: requesting native launch":"PS short press at LiveArea: requesting launch");
-                        int pr=sceAppMgrLaunchAppByUri(0x20000,"psgm:play?titleid=" TITLE);
+                        /* Same tested URI flags as the automatic return path. */
+                        int pr=sceAppMgrLaunchAppByUri(0xFFFFF,"psgm:play?titleid=" TITLE);
+                        note_rc("PS launch request",pr);
                         if(pr<0){sceIoRemove(DIR "/boot.return");note("PS launch rejected");}
                         else {ps_wait=40;note("PS launch submitted");}
                     }else note("PS launch marker failed");
