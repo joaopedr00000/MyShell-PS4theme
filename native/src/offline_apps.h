@@ -52,8 +52,7 @@ static void offline_shutdown(void){camera_close();}
 #include "store_local.h"
 static void offline_enter(int k){if(k==SYS_STORE)store_reset();else if(k==SYS_BROWSER)browser_reset();else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 static void store_header(void){
-    if(store_loading())gradient(0,0,960,80,C(0,0,15,240),C(0,0,30,0));
-    else gradient(225,0,735,80,C(0,0,15,240),C(0,0,30,0));
+    gradient(0,0,960,80,C(0,0,15,210),C(0,0,30,0));
     ui_icon(15,49,27,17);text(71,45,.89f,WHITE,"PlayStation™Store");
     Glyph g={.x=264,.y=30+ui_y,.k=.70f,.color=opacity(WHITE)};
     arc(&g,9,9,7,0,6.2831853f,20);stroke(&g,14,14,22,22);
@@ -63,8 +62,8 @@ static void store_header(void){
     float p[]={1,2,4,2,7,16,19,16,22,6,5,6};poly(&cart,p,6,0);arc(&cart,9,20,1.5f,0,6.2831853f,10);arc(&cart,19,20,1.5f,0,6.2831853f,10);stroke(&cart,7,11,21,11);
     if(cart.n){vita2d_color_vertex *v=vita2d_pool_memalign(cart.n*sizeof(*v),sizeof(float));if(v){memcpy(v,cart.v,cart.n*sizeof(*v));vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES,v,cart.n);}}
     text(403,45,.89f,WHITE,"Cart");
-    if(store_focus==2&&!store_loading())outline(257,21,94,31);
-    if(store_focus==3&&!store_loading())outline(374,21,70,31);
+    if(store_view==SV_BROWSE&&store_focus==2&&!store_loading())outline(257,21,94,31);
+    if(store_view==SV_BROWSE&&store_focus==3&&!store_loading())outline(374,21,70,31);
 }
 static void store_wait(float age){
     pss_spinner_draw(age);
@@ -74,9 +73,9 @@ static void store_wait(float age){
 static void offline_draw(void){
     if(system_page==SYS_STORE){
         float age=store_age();
-        if(age<5.8f){if(age>=3.7f)store_header();store_wait(age);return;}
+        if(store_loading()){store_wait(age);return;}
         float a=ui_alpha;ui_alpha*=smooth01((ticks()-store_transition)/280000.f);
-        if(store_view!=SV_CART)store_header();
+        if(store_view!=SV_CART&&store_view!=SV_PRODUCT)store_header();
         if(store_view==SV_BROWSE){if(store_focus!=1&&store_focus!=4)store_rail();store_mosaic();}
         else if(store_view==SV_CATALOG)store_grid();
         else if(store_view==SV_PRODUCT)store_product();
@@ -84,7 +83,7 @@ static void offline_draw(void){
         else if(store_view==SV_CART)store_cart_draw();
         else if(store_view==SV_REDEEM){page_title("Redeem Codes");centered(480,225,.86f,WHITE,"Redeem PlayStation Network Cards and Voucher Codes");box(345,250,270,32,C(0,17,55,255));outline(345,250,270,32);}
         else if(store_view==SV_PAYMENT){page_title("Payment Methods");centered(480,240,.9f,WHITE,"Add or edit payment methods.");}
-        store_footer(0);ui_alpha=a;return;
+        if(store_view!=SV_PRODUCT)store_footer(0);ui_alpha=a;return;
     }
     if(system_page==SYS_BROWSER){browser_draw();return;}
     box(0,0,960,544,C(0,0,0,255));if(cam_tex)fit_art(cam_tex,0,0,960,544,1);
