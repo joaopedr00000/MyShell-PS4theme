@@ -48,7 +48,7 @@ static void battery_poll(uint64_t now){
                 if(p<=15&&!battery_seen15){battery_pending=2;}
                 else if(p<=20&&!battery_seen20&&battery_pending<2){battery_pending=1;}
             }
-            if(external&&battery_pending==2)battery_pending=0;
+            if((external||p>15)&&battery_pending==2)battery_pending=(p<=20&&!battery_seen20&&!external)?1:0;
             if(battery_power>=0&&power>=0&&battery_power!=power&&battery_pending<2)battery_pending=1;
             if(battery_home_request&&battery_pending<2)battery_pending=1;
             battery_percent=p;battery_power=power;battery_charging=charging;battery_home_request=0;
@@ -92,7 +92,7 @@ static void battery_draw(uint64_t now){
         float w=159.f,x=-w*(1-enter);
         box(x+3,y+3,w,66,C(0,0,0,68));box(x,y,w,29,C(132,131,133,255));box(x,y+29,w,37,white);
         const char *name=profile==2?tr("Guest"):profile==0?tr("New User"):player_name;
-        float sc=.72f;while(sc>.48f&&vita2d_pgf_text_width(font,sc,name)>123)sc-=.04f;
+        float sc=.72f;while(sc>.48f&&vita2d_pgf_text_width(font,sc,name)>118)sc-=.04f;
         float namew=vita2d_pgf_text_width(font,sc,name),nx=x+w-12-namew;
         if(profile==1&&avatar_tex)fit_art(avatar_tex,nx-23,y+7,17,17,1);
         else glyph(I_USER,nx-23,y+7,17,white);
@@ -102,11 +102,9 @@ static void battery_draw(uint64_t now){
         float ds=.66f;while(ds>.48f&&vita2d_pgf_text_width(font,ds,tr("Device"))>w-nw-45)ds-=.04f;
         float dw=vita2d_pgf_text_width(font,ds,tr("Device")),total=dw+nw+36,bx=x+(w-total)/2;
         text(bx,y+52,ds,black,"Device");
-        battery_icon(bx+dw+6,y+40,1.f,black);
         text(bx+dw+36,y+52,ns,black,num);
-        if(battery_charging>0){/* Show charging by alternating the fill opacity, not by changing the reading. */
-            float pulse=.5f+.5f*sinf(age*5.f);ui_alpha=a*enter*leave*(.35f+.65f*pulse);battery_icon(bx+dw+6,y+40,1.f,black);
-        }
+        if(battery_charging>0){float pulse=.5f+.5f*sinf(age*5.f);ui_alpha=a*enter*leave*(.35f+.65f*pulse);}
+        battery_icon(bx+dw+6,y+40,1.f,black);
     }
     ui_alpha=a;ui_y=dy;
 }
