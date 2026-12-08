@@ -97,8 +97,15 @@ static void offline_draw(void){
         }
         /* Fade only the store content over the already-present background.
            Do not bring the home scene back or block the render/input loop. */
-        ui_alpha=smooth01((age-STORE_LOAD_SECONDS)/STORE_ENTRY_FADE_SECONDS);
-        if(store_view==SV_BROWSE){store_mosaic();if(store_focus!=1&&store_focus!=4&&store_focus!=5)store_rail();}
+        store_anim_update();
+        float entry=smooth01((age-STORE_LOAD_SECONDS)/STORE_ENTRY_FADE_SECONDS);
+        ui_alpha=fminf(entry,store_draw_fade);
+        if(store_view==SV_BROWSE){
+            store_mosaic();
+            /* Keep the navigation layer stable while the new shelf fades in.
+               The rail and shelf share the same eased horizontal progress. */
+            ui_alpha=entry;store_rail();
+        }
         else if(store_view==SV_CATALOG)store_grid();
         else if(store_view==SV_PRODUCT)store_product();
         else if(store_view==SV_SEARCH)store_search_draw();
