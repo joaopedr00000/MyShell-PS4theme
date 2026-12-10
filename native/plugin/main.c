@@ -173,7 +173,7 @@ static void discard_handoff(void){sceIoRemove(DIR "/boot.launch");}
 static int loop(SceSize n,void *arg){
     (void)n;(void)arg;
     int cold=1,boot_pending=1,stable=0,session_off=0,conflict_checked=0,disabled_seen=0;
-    int waiting=0,wait_kind=0,request=0,was_front=0,died_front=0,restart_ok=0;
+    int waiting=0,request=0,was_front=0,died_front=0,restart_ok=0;
     char target[10]={0},tracked[16]={0};
     SceUID tracked_pid=-1;
     uint64_t request_at=0,gone_at=0,left_at=0,skip_at=0,wait_at=0,retry_at=0;
@@ -218,7 +218,7 @@ static int loop(SceSize n,void *arg){
         int livearea=shell||(!known&&ids[0]==0);
         if(cold){
             if(now-start>60000000ULL){cold=0;boot_pending=0;}
-            else if(shell||launcher||other){
+            else if(shell||launcher||(other&&strncmp(fg,"NPXS",4))){
                 cold=0;
                 if(!shell)boot_pending=0;
                 if(shell){
@@ -256,7 +256,7 @@ static int loop(SceSize n,void *arg){
                 if(exists(DIR "/boot.return")){
                     int rc=sceAppMgrLaunchAppByUri(0xFFFFF,"psgm:play?titleid=" TITLE);
                     note_rc("PS launch request",rc);
-                    if(rc>=0){waiting=1;wait_kind=2;wait_at=now;request=0;tracked_pid=-1;gone_at=retry_at=0;discard_handoff();}
+                    if(rc>=0){waiting=1;wait_at=now;request=0;tracked_pid=-1;gone_at=retry_at=0;discard_handoff();}
                     else sceIoRemove(DIR "/boot.return");
                 }
             }
@@ -267,6 +267,7 @@ static int loop(SceSize n,void *arg){
         if(!request&&tracked_pid<0&&read_request(target)){
             request=1;request_at=now;skip_at=0;note("launcher handoff observed");note(target);
         }
+        if(request&&!exists(DIR "/boot.launch")){request=0;note("handoff withdrawn by launcher");}
         if(request){
             if(other&&!strcmp(fg,target)){
                 tracked_pid=fgpid;memcpy(tracked,fg,16);was_front=1;left_at=0;
@@ -309,6 +310,9 @@ static int loop(SceSize n,void *arg){
                 note("return cancelled: another title opened");tracked_pid=-1;gone_at=retry_at=0;continue;
             }
             if(!livearea)continue;
+            if((in.held&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))==(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){
+                session_off=1;note("redirects disabled for this session");continue;
+            }
             if((skip_at&&now-skip_at<=SKIP_LOOKBACK_US)||
                (now-gone_at>INPUT_GRACE_US&&(in.pressed||in.touched))){
                 note("return cancelled: user chose LiveArea");tracked_pid=-1;gone_at=retry_at=0;continue;
@@ -320,7 +324,7 @@ static int loop(SceSize n,void *arg){
             mark(DIR "/boot.return");
             int rc=sceAppMgrLaunchAppByUri(0x20000,"psgm:play?titleid=" TITLE);
             note_rc("return launch request",rc);
-            if(rc>=0){waiting=1;wait_kind=1;wait_at=now;tracked_pid=-1;gone_at=retry_at=0;}
+            if(rc>=0){waiting=1;wait_at=now;tracked_pid=-1;gone_at=retry_at=0;}
             else sceIoRemove(DIR "/boot.return");
             continue;
         }
@@ -338,10 +342,9 @@ static int loop(SceSize n,void *arg){
         mark(DIR "/boot.return");
         int rc=sceAppMgrLaunchAppByUri(0xFFFFF,"psgm:play?titleid=" TITLE);
         note_rc("cold boot launch request",rc);
-        if(rc>=0){waiting=1;wait_kind=0;wait_at=now;}
+        if(rc>=0){waiting=1;wait_at=now;}
         else sceIoRemove(DIR "/boot.return");
     }
-    (void)wait_kind;
     return 0;
 }
 int module_start(SceSize n,const void *arg){(void)n;(void)arg;stop=0;thread=sceKernelCreateThread("OrbisBoot",loop,0x40,0x10000,0,0,NULL);if(thread>=0)sceKernelStartThread(thread,0,NULL);return SCE_KERNEL_START_SUCCESS;}
