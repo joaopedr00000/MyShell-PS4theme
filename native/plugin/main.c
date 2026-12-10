@@ -2,6 +2,32 @@
    Poll AppMgr, wait for a stable LiveArea, and bound each launch attempt. */
 #include <vitasdk.h>
 #include <string.h>
+#include <psp2/touch.h>
+/* Return state and buffered LiveArea input adapted from jimbob4000/Vita-Return-to-Launcher.
+ * https://github.com/jimbob4000/Vita-Return-to-Launcher (plugin/main.c)
+ * MIT License
+ * 
+ * Copyright (c) 2026 jimbob4000
+ * 
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ * 
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ * 
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ * 
+ */
 #define DIR "ux0:/data/VitaOrbis"
 #define TITLE "ORBS00001"
 #define SHELL "NPXS10079"
@@ -65,97 +91,258 @@ static int read_request(char *tid){
     for(int i=0;i<9;i++)if(!((id[i]>='A'&&id[i]<='Z')||(id[i]>='0'&&id[i]<='9')))return 0;
     memcpy(tid,id,10);return 1;
 }
-static int loop(SceSize n,void *arg){
-    (void)n;(void)arg;int stable=0,armed=1,seen_orbis=0,session_off=0,waiting=0,wait_ticks=0,returning=0;
-    char tracked[16]={0},target[10]={0};SceUID tracked_pid=-1;
-    int request=0,request_age=0,cold=1,blocked_logged=0;
-    int ps_wait=0,ps_from_app=0,ps_was_enabled=0;
-    note("VitaOrbisBoot v5 started (extended PS peek, bounded redirect)");
-    while(!stop){
-        int ps_enabled=!cold&&!session_off&&exists(DIR "/boot.ps");
-        if(ps_enabled!=ps_was_enabled){ps_reset();ps_from_app=0;ps_was_enabled=ps_enabled;note(ps_enabled?"PS shortcut enabled":"PS shortcut disabled");}
-        if(ps_enabled){for(int sample=0;sample<10&&!stop;sample++){sceKernelDelayThread(25000);ps_sample();}}
-        else sceKernelDelayThread(250000);
-        unsigned b=held();
-        if(exists(DIR "/boot.disabled")||session_off){ps_reset();continue;}
-        SceInt32 ids[16]={0};if(sceAppMgrGetRunningAppIdListForShell(ids,16)<0){stable=0;if(!blocked_logged){note("AppMgr list query failed");blocked_logged=1;}continue;}
-        char fg[16]={0};SceUID fgpid=-1;int known=ids[0]&&name_for(ids[0],fg,&fgpid);
-        if(cold&&known&&!strcmp(fg,SHELL)){
-            /* Clear stale prior-session markers only when shell/storage are ready. */
-            sceIoRemove(DIR "/boot.exit");sceIoRemove(DIR "/boot.launch");sceIoRemove(DIR "/boot.return");cold=0;
-            note("cold boot: shell ready");
+/* ReturnToLauncher integration: explicit VitaOrbis handoff replaces the
+ * generic launcher-exit heuristic. Do not follow unrelated LiveArea games.
+ * Keep the existing VitaOrbis boot, recovery flags and optional PS shortcut. */
+#define HANDOFF_US 8000000ULL
+#define RETURN_US 1000000ULL
+#define RESTART_US 1500000ULL
+#define INPUT_GRACE_US 400000ULL
+#define SKIP_LOOKBACK_US 5000000ULL
+#define VERIFY_US 10000000ULL
+#define RETRY_US 5000000ULL
+#define IN_BUFS 16
+static SceCtrlData in_cbuf[IN_BUFS];
+static SceTouchData in_tbuf[IN_BUFS];
+static unsigned in_prev;
+static uint64_t in_ct,in_tt;
+static int in_primed,in_touch,in_touch_primed;
+typedef struct {unsigned held,pressed;int touched;} ReturnInput;
+static void return_input(ReturnInput *o){
+    memset(o,0,sizeof *o);
+    int n=sceCtrlPeekBufferPositive(0,in_cbuf,IN_BUFS);
+    if(n>IN_BUFS)n=IN_BUFS;
+    if(n>0){
+        int rev=n>1&&in_cbuf[0].timeStamp>in_cbuf[n-1].timeStamp;
+        for(int k=0;k<n;k++){
+            const SceCtrlData *d=&in_cbuf[rev?n-1-k:k];
+            if(in_primed&&d->timeStamp<=in_ct)continue;
+            o->held|=d->buttons;
+            if(in_primed)o->pressed|=d->buttons&~in_prev;
+            in_prev=d->buttons;in_ct=d->timeStamp;in_primed=1;
         }
-        int explicit_exit=exists(DIR "/boot.exit");
-        if(explicit_exit){ps_reset();ps_wait=ps_from_app=0;armed=waiting=returning=request=0;tracked_pid=-1;stable=0;seen_orbis=0;sceIoRemove(DIR "/boot.launch");sceIoRemove(DIR "/boot.return");if((known&&strcmp(fg,TITLE))||!ids[0])sceIoRemove(DIR "/boot.exit");continue;}
-        if(known&&!strcmp(fg,TITLE)){
-            /* Keep short-press intent until LiveArea becomes observable. */
-            if(ps_wait){ps_reset();ps_wait=ps_from_app=0;note("PS launch observed");}
-            cold=0;
-            if(!seen_orbis||waiting){note("launcher observed");seen_orbis=1;armed=1;waiting=0;stable=0;}
-            if(read_request(target)){if(!request){request=1;request_age=0;note("launch intent");note(target);}}
-            else if(request&&tracked_pid<0){request=0;request_age=0;}
-            /* User may intentionally return to a still-alive launcher. */
-            if(tracked_pid>0&&!alive(tracked_pid,tracked)){request=returning=0;tracked_pid=-1;sceIoRemove(DIR "/boot.launch");}
-            continue;
+        o->held|=in_prev;
+    }
+    n=sceTouchPeek(SCE_TOUCH_PORT_FRONT,in_tbuf,IN_BUFS);
+    if(n>IN_BUFS)n=IN_BUFS;
+    if(n>0){
+        int rev=n>1&&in_tbuf[0].timeStamp>in_tbuf[n-1].timeStamp;
+        for(int k=0;k<n;k++){
+            const SceTouchData *d=&in_tbuf[rev?n-1-k:k];
+            if(in_touch_primed&&d->timeStamp<=in_tt)continue;
+            int down=d->reportNum>0;
+            if(in_touch_primed&&down&&!in_touch)o->touched=1;
+            in_touch=down;in_tt=d->timeStamp;in_touch_primed=1;
         }
-        if(ps_ready&&known&&strcmp(fg,SHELL)){note("PS pending foreground:");note(fg);}
-        if(waiting){if(++wait_ticks>=40){waiting=0;armed=0;sceIoRemove(DIR "/boot.return");note("launch not confirmed; stopped");}continue;}
-        /* Separate bounded PS path: leave the proven V3 boot/exit state alone.
-           A short press must be followed by the real LiveArea foreground.
-           A running game may trigger the system's normal confirmation dialog. */
-        if(ps_wait>0){
-            if(--ps_wait==0){sceIoRemove(DIR "/boot.return");note("PS launch not observed; native behavior retained");}
-            else if(known&&!strcmp(fg,SHELL)){stable=0;continue;}
-        }
-        if(ps_enabled&&known){
-            if(app(fg))ps_from_app=1;
-            if(ps_ready&&!strcmp(fg,SHELL)&&!ps_wait){
-                ps_reset();
-                if((b&(SCE_CTRL_SELECT|SCE_CTRL_START|SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))==0
-                   &&!exists(DIR "/boot.exit")&&!exists(DIR "/boot.disabled")&&exists("ux0:app/" TITLE "/eboot.bin")){
-                    mark(DIR "/boot.return");
-                    if(exists(DIR "/boot.return")){
-                        note(ps_from_app?"PS short press after app: requesting native launch":"PS short press at LiveArea: requesting launch");
-                        /* Same tested URI flags as the automatic return path. */
-                        int pr=sceAppMgrLaunchAppByUri(0xFFFFF,"psgm:play?titleid=" TITLE);
-                        note_rc("PS launch request",pr);
-                        if(pr<0){sceIoRemove(DIR "/boot.return");note("PS launch rejected");}
-                        else {ps_wait=40;note("PS launch submitted");}
-                    }else note("PS launch marker failed");
-                }
-                ps_from_app=0;stable=0;continue;
+    }
+}
+static int lower_ascii(int c){return c>='A'&&c<='Z'?c+('a'-'A'):c;}
+static int has_word(const char *s,const char *word){
+    for(;*s;s++){int i=0;while(word[i]&&s[i]&&lower_ascii(s[i])==word[i])i++;if(!word[i])return 1;}return 0;
+}
+static int conflict_line(char *s){
+    while(*s==' '||*s=='\t')s++;
+    if(!*s||*s=='#'||*s=='*')return 0;
+    char *comment=strchr(s,'#');if(comment)*comment=0;
+    return has_word(s,"return-to-launcher")||has_word(s,"vdreturn")||
+           has_word(s,"auto-launcher")||has_word(s,"autolauncher")||
+           has_word(s,"pocketshelf_boot")||has_word(s,"autoboot");
+}
+static int other_redirect(void){
+    const char *paths[]={"ux0:tai/config.txt","ur0:tai/config.txt"};
+    static char chunk[1024],line[512];
+    for(int i=0;i<2;i++){
+        SceUID fd=sceIoOpen(paths[i],SCE_O_RDONLY,0);if(fd<0)continue;
+        int n,len=0,found=0;
+        while(!found&&(n=sceIoRead(fd,chunk,sizeof chunk))>0){
+            for(int k=0;k<n&&!found;k++){
+                if(chunk[k]=='\n'){line[len]=0;found=conflict_line(line);len=0;}
+                else if(len<(int)sizeof line-1)line[len++]=chunk[k];
             }
         }
-        if(!armed)continue;
-        if(seen_orbis&&read_request(target)&&!request){request=1;request_age=0;note("launch intent");note(target);}
-        if(request&&request_age<240)request_age++;
-        if(known&&(app(fg)||(request&&!strcmp(fg,target)))){
-            if(tracked_pid!=fgpid){note("tracked application");note(fg);}
-            memcpy(tracked,fg,16);tracked_pid=fgpid;returning=seen_orbis;stable=0;
-            if(request)sceIoRemove(DIR "/boot.launch");continue;
+        if(!found&&len){line[len]=0;found=conflict_line(line);}
+        sceIoClose(fd);return found;
+    }
+    return 0;
+}
+static SceUID restart_pid(const char *id){
+    SceUID pid=-1;
+    return sceAppMgrGetIdByName(&pid,id)>=0&&alive(pid,id)?pid:-1;
+}
+static void discard_handoff(void){sceIoRemove(DIR "/boot.launch");}
+static int loop(SceSize n,void *arg){
+    (void)n;(void)arg;
+    int cold=1,boot_pending=1,stable=0,session_off=0,conflict_checked=0,disabled_seen=0;
+    int waiting=0,wait_kind=0,request=0,was_front=0,died_front=0,restart_ok=0;
+    char target[10]={0},tracked[16]={0};
+    SceUID tracked_pid=-1;
+    uint64_t request_at=0,gone_at=0,left_at=0,skip_at=0,wait_at=0,retry_at=0;
+    uint64_t start=sceKernelGetProcessTimeWide();
+    int ps_was_enabled=0;
+    /* Do not write anything in module_start or before storage/shell readiness.
+       Preserve the known working cold-boot shell signal and direct-home marker. */
+    while(!stop){
+        int ps_enabled=!cold&&!session_off&&exists(DIR "/boot.ps");
+        if(ps_enabled!=ps_was_enabled){ps_reset();ps_was_enabled=ps_enabled;}
+        if(ps_enabled){for(int k=0;k<10&&!stop;k++){sceKernelDelayThread(25000);ps_sample();}}
+        else sceKernelDelayThread(250000);
+        if(stop)break;
+        uint64_t now=sceKernelGetProcessTimeWide();
+        ReturnInput in;return_input(&in);
+        if(exists(DIR "/boot.disabled")){
+            ps_reset();waiting=request=0;tracked_pid=-1;gone_at=retry_at=0;stable=0;
+            if(!disabled_seen&&!cold){discard_handoff();sceIoRemove(DIR "/boot.return");}
+            disabled_seen=1;boot_pending=0;continue;
         }
-        /* Original boot requires the actual LiveArea foreground. Return may
-           observe an empty list after a known title exits. */
-        if(!known){if(ids[0]||!seen_orbis||(!request&&tracked_pid<0)){stable=0;continue;}}
-        else if(strcmp(fg,SHELL)){stable=0;continue;}
-        if(tracked_pid>0&&alive(tracked_pid,tracked)){stable=0;continue;}
-        int busy=0;for(int j=0;j<16&&ids[j];j++){char name[16];SceUID pid;if(!name_for(ids[j],name,&pid)){busy=1;break;}if(app(name)||(request&&!strcmp(name,target))||!strcmp(name,TITLE)){busy=1;break;}}
-        if(busy){stable=0;continue;}
-        if(seen_orbis&&tracked_pid<0&&!request){if(++stable>=12){armed=0;stable=0;}continue;}
-        if(request&&tracked_pid<0&&request_age<32){stable=0;continue;}
-        if(++stable<4)continue;stable=0;
-        if((b&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))==(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){session_off=1;note("redirects disabled for this session");continue;}
-        if(b&SCE_CTRL_SELECT){armed=0;note("redirect skipped");continue;}
-        if(!exists("ux0:app/" TITLE "/eboot.bin")||exists(DIR "/boot.exit")){armed=0;continue;}
-        /* The marker is best effort, never a new prerequisite for cold boot. */
+        disabled_seen=0;
+        if(session_off)continue;
+        SceInt32 ids[16]={0};
+        int nr=sceAppMgrGetRunningAppIdListForShell(ids,16);
+        if(nr<0){stable=0;continue;}
+        char fg[16]={0};SceUID fgpid=-1;
+        int known=0,unknown=0;
+        /* Prefer the foreground non-system title when multiple IDs appear,
+           as ReturnToLauncher does. Do not treat a failed query as a close. */
+        for(int j=0;j<16&&ids[j];j++){
+            char name[16];SceUID pid;
+            if(!name_for(ids[j],name,&pid)){unknown=1;continue;}
+            name[15]=0;
+            if(!known||(!strncmp(fg,"NPXS",4)&&strncmp(name,"NPXS",4))){
+                memcpy(fg,name,16);fgpid=pid;known=1;
+            }
+        }
+        if(unknown){stable=0;continue;}
+        int shell=known&&!strcmp(fg,SHELL);
+        int launcher=known&&!strcmp(fg,TITLE);
+        int other=known&&!shell&&!launcher;
+        int livearea=shell||(!known&&ids[0]==0);
+        if(cold){
+            if(now-start>60000000ULL){cold=0;boot_pending=0;}
+            else if(shell||launcher||other){
+                cold=0;
+                if(!shell)boot_pending=0;
+                if(shell){
+                    sceIoRemove(DIR "/boot.exit");discard_handoff();sceIoRemove(DIR "/boot.return");
+                }
+                note("VitaOrbisBoot v6: ReturnToLauncher state integration");
+            }else continue;
+        }
+        if(!conflict_checked){
+            conflict_checked=1;
+            if(other_redirect()){note("another launcher/autoboot plugin configured; VitaOrbis redirects disabled");session_off=1;continue;}
+        }
+        if(exists(DIR "/boot.exit")){
+            ps_reset();waiting=request=0;tracked_pid=-1;gone_at=retry_at=0;boot_pending=0;stable=0;
+            discard_handoff();sceIoRemove(DIR "/boot.return");
+            if(!launcher)sceIoRemove(DIR "/boot.exit");
+            continue;
+        }
+        if(launcher){
+            if(waiting){note("launcher observed; request confirmed");waiting=0;ps_reset();}
+            if(tracked_pid>0){note("return cancelled: launcher opened manually");tracked_pid=-1;gone_at=retry_at=0;}
+            boot_pending=0;stable=0;
+        }
+        if(waiting){
+            if(now-wait_at>=VERIFY_US){note("accepted launch not observed; no duplicate launch");waiting=0;sceIoRemove(DIR "/boot.return");}
+            continue;
+        }
+        /* Explicit PS shortcut remains opt-in and uses the previous URI flags.
+           One accepted request owns the verification window for every path. */
+        if(ps_enabled&&ps_ready&&shell){
+            ps_reset();
+            if(!(in.held&(SCE_CTRL_SELECT|SCE_CTRL_START|SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))&&
+               exists("ux0:app/" TITLE "/eboot.bin")){
+                mark(DIR "/boot.return");
+                if(exists(DIR "/boot.return")){
+                    int rc=sceAppMgrLaunchAppByUri(0xFFFFF,"psgm:play?titleid=" TITLE);
+                    note_rc("PS launch request",rc);
+                    if(rc>=0){waiting=1;wait_kind=2;wait_at=now;request=0;tracked_pid=-1;gone_at=retry_at=0;discard_handoff();}
+                    else sceIoRemove(DIR "/boot.return");
+                }
+            }
+            continue;
+        }
+        /* Only an explicit launch marker produced by VitaOrbis can arm return.
+           Unlike a generic launcher heuristic this also covers native apps. */
+        if(!request&&tracked_pid<0&&read_request(target)){
+            request=1;request_at=now;skip_at=0;note("launcher handoff observed");note(target);
+        }
+        if(request){
+            if(other&&!strcmp(fg,target)){
+                tracked_pid=fgpid;memcpy(tracked,fg,16);was_front=1;left_at=0;
+                request=0;gone_at=retry_at=0;discard_handoff();note("tracking requested title");note(tracked);
+            }else if((other&&strcmp(fg,target))||now-request_at>=HANDOFF_US||
+                     (livearea&&now-request_at>INPUT_GRACE_US&&(in.pressed||in.touched))){
+                note("handoff cancelled: unrelated app, input, or timeout");request=0;discard_handoff();
+            }
+        }
+        if(launcher)continue;
+        if(tracked_pid>0){
+            if(livearea&&(in.held&(SCE_CTRL_UP|SCE_CTRL_SELECT)))skip_at=now;
+            if(!gone_at){
+                if(alive(tracked_pid,tracked)){
+                    if(other&&fgpid!=tracked_pid){
+                        note("return cancelled: unrelated foreground app");tracked_pid=-1;continue;
+                    }
+                    int front=other&&fgpid==tracked_pid;
+                    if(was_front&&!front)left_at=now;
+                    was_front=front;
+                    continue; /* suspended is alive, not closed */
+                }
+                died_front=was_front;
+                restart_ok=was_front||(left_at&&now-left_at<=RESTART_US);
+                gone_at=now;retry_at=0;note("tracked process ended; waiting for restart/LiveArea");
+            }
+            if(restart_ok){
+                SceUID pid=restart_pid(tracked);
+                if(pid>0&&pid!=tracked_pid){
+                    tracked_pid=pid;was_front=other&&fgpid==pid;left_at=now;
+                    gone_at=retry_at=0;note("same title restarted; return deferred");continue;
+                }
+            }
+            if(other){
+                if(died_front&&strncmp(fg,"NPXS",4)&&!retry_at){
+                    /* A successor launched by a title that ended in front. */
+                    tracked_pid=fgpid;memcpy(tracked,fg,16);was_front=1;left_at=0;
+                    gone_at=retry_at=0;note("tracking successor of same launch");continue;
+                }
+                note("return cancelled: another title opened");tracked_pid=-1;gone_at=retry_at=0;continue;
+            }
+            if(!livearea)continue;
+            if((skip_at&&now-skip_at<=SKIP_LOOKBACK_US)||
+               (now-gone_at>INPUT_GRACE_US&&(in.pressed||in.touched))){
+                note("return cancelled: user chose LiveArea");tracked_pid=-1;gone_at=retry_at=0;continue;
+            }
+            if(now-gone_at<(restart_ok?RESTART_US:RETURN_US))continue;
+            if(!retry_at)retry_at=now;
+            if(now-retry_at>=RETRY_US){note("return retries exhausted");tracked_pid=-1;gone_at=retry_at=0;continue;}
+            if(!exists("ux0:app/" TITLE "/eboot.bin")){tracked_pid=-1;gone_at=retry_at=0;continue;}
+            mark(DIR "/boot.return");
+            int rc=sceAppMgrLaunchAppByUri(0x20000,"psgm:play?titleid=" TITLE);
+            note_rc("return launch request",rc);
+            if(rc>=0){waiting=1;wait_kind=1;wait_at=now;tracked_pid=-1;gone_at=retry_at=0;}
+            else sceIoRemove(DIR "/boot.return");
+            continue;
+        }
+        /* Cold boot stays separate from game-return state. Never arm it again
+           after the launcher has been opened or a different app is active. */
+        if(other){boot_pending=0;stable=0;}
+        if(!boot_pending||!shell){stable=0;continue;}
+        if((in.held&(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER))==(SCE_CTRL_LTRIGGER|SCE_CTRL_RTRIGGER)){
+            session_off=1;note("redirects disabled for this session");continue;
+        }
+        if(in.held&(SCE_CTRL_SELECT|SCE_CTRL_UP)){boot_pending=0;note("cold boot skipped");continue;}
+        if(++stable<4)continue;
+        boot_pending=0;
+        if(!exists("ux0:app/" TITLE "/eboot.bin"))continue;
         mark(DIR "/boot.return");
-        if(!exists(DIR "/boot.return"))note("direct-home marker unavailable");
-        note(seen_orbis?"request return to launcher":"request cold boot launcher");
         int rc=sceAppMgrLaunchAppByUri(0xFFFFF,"psgm:play?titleid=" TITLE);
-        note(rc<0?"launch rejected; stopped":"launch submitted");
-        if(rc<0){armed=0;sceIoRemove(DIR "/boot.return");}else{waiting=1;wait_ticks=0;}
-        tracked_pid=-1;request=0;request_age=0;returning=0;sceIoRemove(DIR "/boot.launch");
-    }return 0;
+        note_rc("cold boot launch request",rc);
+        if(rc>=0){waiting=1;wait_kind=0;wait_at=now;}
+        else sceIoRemove(DIR "/boot.return");
+    }
+    (void)wait_kind;
+    return 0;
 }
 int module_start(SceSize n,const void *arg){(void)n;(void)arg;stop=0;thread=sceKernelCreateThread("OrbisBoot",loop,0x40,0x10000,0,0,NULL);if(thread>=0)sceKernelStartThread(thread,0,NULL);return SCE_KERNEL_START_SUCCESS;}
 int module_stop(SceSize n,const void *arg){(void)n;(void)arg;stop=1;if(thread>=0){sceKernelWaitThreadEnd(thread,NULL,NULL);sceKernelDeleteThread(thread);}return SCE_KERNEL_STOP_SUCCESS;}
