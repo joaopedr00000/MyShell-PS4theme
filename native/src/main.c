@@ -1610,44 +1610,6 @@ static void friends_focus_preview(void){
     }
     ui_alpha=a;
 }
-/* BetterTrackPlug compatibility, read-only. Upstream's official Lua
- * reader decodes the low 32 bits (little-endian seconds). Some releases
- * write 8 bytes from a uint32_t; the trailing word is not trustworthy.
- * Never create, migrate, or overwrite any TrackPlug record.
- * Read only the visible title, outside the GPU render pass. */
-static char pt_id[10];
-static uint32_t pt_seconds;
-static int pt_state; /* 0 no record, 1 valid, -1 invalid/unreadable */
-static uint64_t pt_next;
-static void playtime_invalidate(void){pt_id[0]=0;pt_next=0;pt_state=0;pt_seconds=0;}
-static void playtime_poll(uint64_t now){
-    int ix=zone==DETAILS?selected:zone==INFO_PAGE?option_app:-1;
-    if(ix<0||ix>=count||!valid_id(apps[ix].id))return;
-    const char *id=apps[ix].id;
-    if(!strcmp(pt_id,id)&&now<pt_next)return;
-    int changed=strcmp(pt_id,id)!=0,previous=pt_state;
-    uint32_t old=pt_seconds;
-    memcpy(pt_id,id,10);pt_next=now+2000000ULL;
-    pt_state=0;pt_seconds=0;
-    char path[96];snprintf(path,sizeof path,"ux0:/data/TrackPlug/Records/%.9s.bin",id);
-    FILE *f=fopen(path,"rb");
-    if(f){
-        unsigned char b[9]={0};size_t n=fread(b,1,sizeof b,f);int bad=ferror(f);fclose(f);
-        if(!bad&&(n==4||n==8)){
-            pt_seconds=(uint32_t)b[0]|((uint32_t)b[1]<<8)|((uint32_t)b[2]<<16)|((uint32_t)b[3]<<24);
-            pt_state=1;
-        }else pt_state=-1;
-    }
-    if(changed||previous!=pt_state||old!=pt_seconds)log_event("BetterTrackPlug read id=%s state=%d seconds=%lu",id,pt_state,(unsigned long)pt_seconds);
-}
-static void playtime_draw(int ix,float right,float y){
-    if(ix<0||ix>=count||strcmp(pt_id,apps[ix].id)||pt_state!=1)return;
-    char b[96];unsigned long hours=(unsigned long)(pt_seconds/3600u),minutes=(unsigned long)((pt_seconds/60u)%60u);
-    if(pt_seconds<60u)snprintf(b,sizeof b,"%s: %lus",tr("Playtime"),(unsigned long)pt_seconds);
-    else snprintf(b,sizeof b,"%s: %luh %02lum",tr("Playtime"),hours,minutes);
-    float sc=.75f,w=vita2d_pgf_text_width(font,sc,tr(b));if(w>350.f){sc*=350.f/w;w=350.f;}
-    text(right-w,y,sc,LIGHT,b);
-}
 static void home_draw(void){
     float a=ui_alpha;
     ui_alpha=a*(1.f-function_mix);if(ui_alpha>.015f)topbar();ui_alpha=a;
@@ -1701,7 +1663,6 @@ static void home_draw(void){
             float dy=content_y+tile_size[home_pos]+65;
             gradient(72,dy,816,184,C(5,26,75,150),C(5,26,75,80));
             text(91,dy+32,.96,WHITE,"Information");
-            playtime_draw(selected,865,dy+32);
             meta_draw(selected,91,dy+54,770,5,0);
         }
         ui_alpha=a;
@@ -1880,7 +1841,7 @@ static void list_draw(void){
     if(zone==GALLERY||zone==PHOTO_VIEW||zone==VIDEO_VIEW){gallery_draw();return;}
     if(zone==SETTINGS||zone==SETTINGS_SUB){settings_draw();return;}
     if(zone==SOCIAL_PAGE){social_draw();return;}
-    if(zone==INFO_PAGE){page_title("Information");page_footer();if(option_app>=0&&option_app<count){text(72,111,1.1f,WHITE,apps[option_app].name);text(72,140,.8f,LIGHT,apps[option_app].id);playtime_draw(option_app,882,140);meta_draw(option_app,72,182,810,12,info_scroll);}return;}
+    if(zone==INFO_PAGE){page_title("Information");page_footer();if(option_app>=0&&option_app<count){text(72,111,1.1f,WHITE,apps[option_app].name);text(72,140,.8f,LIGHT,apps[option_app].id);meta_draw(option_app,72,182,810,12,info_scroll);}return;}
     if(zone==LIBRARY){page_title("Library");}else {page_title(zone==POWER_MENU?"Power":"Health and safety");page_footer();}
     if(zone==SAFETY_MENU){text(75,150,.96,WHITE,"Read the PS Vita system safety guide.");text(75,196,.96,WHITE,"Stop playing if you feel unwell.");return;}
     if(zone==POWER_MENU){const char *items[]={"Log Out","Switch User","Exit VitaOrbis"};setting_selection(144,101+power_pos*43.f,670);for(int i=0;i<3;i++)setting_line(144,101+i*43.f,670,items[i],NULL,i==2?6:1);return;}
@@ -2195,7 +2156,6 @@ int main(void){
         uint64_t start=ticks(),elapsed=start-prev;prev=start;
         if(start>=next_plugin_check){next_plugin_check=start+500000;
             if(ob_take_return()){
-                playtime_invalidate();
                 if(egg_kind)egg_finish();
                 login_sfx_due=0;battery_home_request=1;
                 folder_mode=0;ref_page=ref_notice=0;if(folder_ime)sceImeDialogAbort();
@@ -2262,7 +2222,6 @@ int main(void){
         }
         if(!running)break;
         battery_poll(start);
-        playtime_poll(start);
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
         avatar_poll();social_poll();meta_poll();trophy_art_poll();gallery_poll();offline_poll();egg_tick();update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt;
