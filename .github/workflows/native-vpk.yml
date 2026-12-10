@@ -7,7 +7,14 @@ on:
 permissions:
   contents: read
 jobs:
+  return-replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replay launcher return state machine
+        run: sh native/plugin/test-return.sh
   build:
+    needs: return-replay
     runs-on: ubuntu-latest
     container: vitasdk/vitasdk:2026.08
     steps:
