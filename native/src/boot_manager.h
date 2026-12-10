@@ -61,7 +61,29 @@ static int ob_edit(int install){
 done:
     sceIoRemove(tmp);free(old);free(out);return ok;
 }
+/* Do not install a second redirect plugin alongside the original. Leave
+ * the user's taiHEN config and third-party modules untouched on conflict. */
+static int ob_conflict(void){
+    const char *path=ob_config();size_t len=0;
+    char *b=path?ob_read(path,&len,128*1024):NULL;if(!b)return 0;
+    int found=0;
+    const char *names[]={"return-to-launcher","vdreturn","auto-launcher","autolauncher","pocketshelf_boot","autoboot"};
+    for(char *p=b;*p&&!found;){
+        char *end=strchr(p,'\n');if(end)*end=0;
+        char *line=p;while(*line==' '||*line=='\t')line++;
+        if(*line&&*line!='#'&&*line!='*'){
+            char *comment=strchr(line,'#');if(comment)*comment=0;
+            if(!ob_own_line(line,strlen(line))){
+                for(unsigned k=0;k<sizeof names/sizeof names[0]&&!found;k++)
+                    for(char *q=line;*q;q++)if(!strncasecmp(q,names[k],strlen(names[k]))){found=1;break;}
+            }
+        }
+        if(!end)break;p=end+1;
+    }
+    free(b);return found;
+}
 static void ob_change(int install){
+    if(install&&ob_conflict()){snprintf(status,sizeof status,"Disable other launcher plugins first");log_event("boot plugin install blocked: conflicting redirect plugin");return;}
     /* Disable immediately even if config edit or reboot fails. */
     if(!ob_flag(OB_DISABLED)){snprintf(status,sizeof status,"Cannot write plugin safety flag");return;}
     if(install){
