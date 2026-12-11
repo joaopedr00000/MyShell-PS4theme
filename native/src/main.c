@@ -1975,20 +1975,43 @@ static void launch(void){
         else move_zone(LIBRARY);return;}
     if(launch_pending<0){launch_pending=selected;launch_mix=0;option_open=0;}
 }
+/* Finish the launcher first; submit the direct AppMgr request only at
+ * the final process-exit boundary. This avoids leaving a running launcher
+ * during the system's close-app confirmation check. */
+static int exit_launch=-1;
+static char exit_launch_uri[80];
 static void launch_now(void){
     if(launch_pending<0)return;selected=launch_pending;launch_pending=-1;
-    if(selected>=count)return;
-    char uri[80];const char *tid=apps[selected].id;const char *native=ob_native_uri(tid);
+    if(selected<0||selected>=count)return;
+    const char *tid=apps[selected].id;const char *native=ob_native_uri(tid);
     if(!strncmp(tid,"NPXS",4)&&!native){ref_unavailable();log_event("native URI unavailable id=%s",tid);if(folder_inline())home_sync();return;}
-    if(native)snprintf(uri,sizeof uri,"%s",native);else snprintf(uri,sizeof uri,"psgm:play?titleid=%.9s",tid);
-    ob_save_profile();ob_prepare_launch(tid);
-    log_event("launch request id=%s uri=%s",apps[selected].id,uri);flush_log();
+    if(!valid_id(tid)){snprintf(status,sizeof status,"Invalid title ID");return;}
+    if(native)snprintf(exit_launch_uri,sizeof exit_launch_uri,"%s",native);
+    else snprintf(exit_launch_uri,sizeof exit_launch_uri,"psgm:play?titleid=%.9s",tid);
+    exit_launch=selected;
+    log_event("direct launch preparing id=%s",tid);flush_log();
     atomic_store(&music_active,0);
-    int rc=sceAppMgrLaunchAppByUri(0xFFFFF,uri);
-    if(rc<0){sceIoRemove(OB_LAUNCH);music_update();home_sync();}
-    log_event("launch result id=%s rc=%08X",apps[selected].id,(unsigned)rc);flush_log();
-    if(rc<0)snprintf(status,sizeof status,"Launch failed: %08X",(unsigned)rc);
-    else {apps[selected].recent=++recent_counter;apps[selected].local_launch=local_date_now();save_history();running=0;}
+    running=0; /* normal worker/audio/graphics shutdown before dispatch */
+}
+static void launch_at_exit(void){
+    if(exit_launch<0||exit_launch>=count)return;
+    App *app=&apps[exit_launch];
+    unsigned old_recent=app->recent,old_counter=recent_counter;
+    uint64_t old_date=app->local_launch;
+    app->recent=++recent_counter;app->local_launch=local_date_now();save_history();
+    ob_save_profile();ob_prepare_launch(app->id);
+    log_event("direct launch dispatch id=%s flags=00020000",app->id);flush_log();
+    /* VitaSDK documents 0x20000 as the non-LiveArea URI launch mode.
+       One request only; do not wait or run cleanup after acceptance. */
+    int rc=sceAppMgrLaunchAppByUri(0x20000,exit_launch_uri);
+    if(rc>=0){sceKernelExitProcess(0);return;}
+    sceIoRemove(OB_LAUNCH);
+    app->recent=old_recent;app->local_launch=old_date;recent_counter=old_counter;save_history();
+    log_event("direct launch failed id=%s rc=%08X; restarting launcher",app->id,(unsigned)rc);flush_log();
+    /* Resources are already shut down: reopen this SELF, not a second
+       target launch that might trigger a confirmation or stale handoff. */
+    sceAppMgrLoadExec("app0:eboot.bin",NULL,NULL);
+    sceKernelExitProcess(0);
 }
 static void favorite(int ix){
     if(ix<0||ix>=count)return;
@@ -2280,6 +2303,8 @@ int main(void){
         if(now-last_flush>=1000000){flush_log();last_flush=now;}
     }
     egg_finish();offline_shutdown();gallery_shutdown();music_shutdown();free_effects();stop_loader();trophy_art_shutdown();social_shutdown();meta_shutdown();avatar_shutdown();
-    log_event("normal exit");flush_log();if(log_file){fclose(log_file);log_file=NULL;}
-    clear_icons();battery_assets_free();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();return 0;
+    log_event("normal exit");flush_log();
+    clear_icons();battery_assets_free();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();
+    launch_at_exit();
+    if(log_file){fclose(log_file);log_file=NULL;}return 0;
 }
