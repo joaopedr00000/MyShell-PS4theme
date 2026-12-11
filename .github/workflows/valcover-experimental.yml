@@ -1,0 +1,37 @@
+name: VitaOrbis experimental ValCover (no release)
+on:
+  push:
+    branches: ['experimental/valcover']
+    paths: ['native/**', '.github/workflows/valcover-experimental.yml']
+permissions:
+  contents: read
+jobs:
+  baseline-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh native/plugin/test-return.sh
+  build:
+    needs: baseline-tests
+    runs-on: ubuntu-latest
+    container: vitasdk/vitasdk:2026.08
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain pinned upstream weak ABI stub
+        run: |
+          mkdir -p /tmp/valcover
+          curl --fail --location --retry 2 'https://raw.githubusercontent.com/Fanatiikon/PS5ita/3997af028f0a76b0f4edf29d1fc0bc12821c4a80/lib/libValCover_stub_weak.a' -o /tmp/valcover/libValCover_stub_weak.a
+          test "$(git hash-object /tmp/valcover/libValCover_stub_weak.a)" = 9c51eb820db02a7bc9b8002b59c067ffcc4aa8e3
+      - name: Compile opt-in experiment
+        run: |
+          cmake -S native -B build -DCMAKE_BUILD_TYPE=Release -DORBIS_VALCOVER=ON -DORBIS_VALCOVER_STUB=/tmp/valcover/libValCover_stub_weak.a
+          cmake --build build -j2
+          cmake -E tar tf build/VitaOrbis.vpk
+          test -s build/eboot.bin
+          test -s build/plugin/VitaOrbisBoot.suprx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VitaOrbis-ValCover-test
+          path: build/VitaOrbis.vpk
+          retention-days: 2
+          if-no-files-found: error
