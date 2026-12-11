@@ -8,6 +8,10 @@
 
 **Version:** 00.30 — Direct Launch · **Title ID:** `ORBS00001` · **Platform:** PS Vita.
 
+> **Audio and copyright notice:** The externally supplied music and sound effects are not part of the original source repository and are not included in the GitHub Actions source build. They are integrated separately during packaging for copyright and licensing reasons. See [Audio and complete packaging](#audio-and-complete-packaging--áudio-e-pacote-completo).
+>
+> **Aviso sobre áudio e direitos autorais:** As músicas e os efeitos sonoros fornecidos externamente não fazem parte do repositório de código-fonte original nem da compilação padrão do GitHub Actions. São integrados separadamente durante o empacotamento por questões de direitos autorais e licenciamento. Consulte a seção de áudio abaixo.
+
 ## English
 
 VitaOrbis recreates the look and feel of the PlayStation 4 interface on the PS Vita. It is a standalone native C/VitaSDK application, not a PS4 emulator or a replacement for the Vita operating system.
@@ -169,6 +173,11 @@ sh native/plugin/test-return.sh
 Requires VitaSDK, libvita2d, the dependencies in [native/CMakeLists.txt](https://github.com/joaopedr00000/MyShell-PS4theme/blob/recovery/00.30-autoboot/native/CMakeLists.txt), Python 3 for packaging and a host C compiler for replay tests. Output: `build/VitaOrbis.vpk`.
 
 ### Audio and complete packaging / Áudio e pacote completo
+
+**English:** The repository contains the audio playback implementation, decoder, mixer, configuration and packaging tools, but does not include the externally supplied music or sound recordings. These assets were added outside the original repository through a separate, local packaging step. This separation is intentional: third-party recordings may be subject to copyright and redistribution restrictions. The public source and CI build are therefore not identical to the complete VPK with external audio. The project's source-code licensing does not grant rights to any third-party audio. Anyone building or distributing a package with additional recordings must obtain the necessary permission or use appropriately licensed alternatives.
+
+**Português (Brasil):** O repositório contém o código de reprodução de áudio, decodificador, mixer, configurações e ferramentas de empacotamento, mas não contém as músicas e gravações de efeitos sonoros fornecidas externamente. Esses recursos foram adicionados por fora do repositório original, em uma etapa separada de empacotamento local. Essa separação é intencional, por questões de direitos autorais e possíveis restrições de redistribuição. Por isso, a compilação pública do código-fonte e o VPK básico do GitHub Actions não equivalem ao VPK completo com os áudios externos. A licença do código-fonte não concede direitos sobre gravações de terceiros. Quem compilar ou redistribuir um pacote com esses áudios deve possuir as permissões necessárias ou utilizar alternativas devidamente licenciadas.
+
 
 Use an authorized local ZIP named `VitaOrbis-Sounds-00.30.zip` containing these 15 files at the archive root:
 
