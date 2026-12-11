@@ -53,7 +53,7 @@ static int vc_edit_config(int install){
     snprintf(tmp,sizeof tmp,"%s.valcover.tmp",p);
     snprintf(rollback,sizeof rollback,"%s.valcover.rollback",p);
     int ok=0;
-    if(ob_exists(rollback)||ob_exists(tmp))goto done;
+    if(ob_exists(rollback)||ob_exists(tmp)){free(old);free(out);return 0;}
     if(!ob_exists(backup)&&!ob_write(backup,old,n))goto done;
     if(!ob_write(tmp,out,used))goto done;
     size_t vn=0;char *v=ob_read(tmp,&vn,128*1024+128);
@@ -70,7 +70,7 @@ static int vc_boot_current(void){
     int ok=ob_installed()&&a&&b&&an==bn&&!memcmp(a,b,an);
     free(a);free(b);return ok;
 }
-static const char *vc_setting_value(void){
+static const char *vc_setting_probe(void){
     int state=vc_config_state();
     if(state==-2)return "External / conflict";
     if(state<0)return "Config unavailable";
@@ -79,7 +79,15 @@ static const char *vc_setting_value(void){
     if(!vc_present())return "Restart required";
     return vc_enabled()?"On":"Off";
 }
+static uint64_t vc_probe_at=0;
+static const char *vc_probe_value=NULL;
+static const char *vc_setting_value(void){
+    uint64_t now=sceKernelGetProcessTimeWide();
+    if(!vc_probe_value||now-vc_probe_at>=1000000){vc_probe_value=vc_setting_probe();vc_probe_at=now;}
+    return vc_probe_value;
+}
 static void vc_change(void){
+    vc_probe_value=NULL;
     int state=vc_config_state();
     if(state<0){snprintf(status,sizeof status,"ValCover config conflict or unavailable");return;}
     if(state==0){
@@ -94,7 +102,7 @@ static void vc_change(void){
         free(b);
         if(!ok){if(!existed)sceIoRemove(VC_FILE);snprintf(status,sizeof status,"ValCover copy failed or existing file differs");return;}
         sceIoRemove(VC_READY);
-        if(!vc_edit_config(1)){if(!existed)sceIoRemove(VC_FILE);snprintf(status,sizeof status,"ValCover config edit failed");return;}
+        if(!vc_edit_config(1)){snprintf(status,sizeof status,"ValCover config edit failed; binary retained for recovery");return;}
         if(!ob_flag(VC_ENABLE)){snprintf(status,sizeof status,"Installed but disabled; reboot required");return;}
         log_event("ValCover installed; restart required");
     }else{
