@@ -1,60 +1,205 @@
-# MyShell PS4theme — experimental companion pack
+# VitaOrbis
 
-PS4-inspired personalization for the original MyShell launcher. [Build, install and native UI roadmap](docs/PS4_COMPANION.md). This repository does not contain the launcher source or a modified VPK.
+**A native PS4-inspired homebrew launcher for PlayStation Vita.**
 
-## VitaOrbis — acknowledgments
+[Download VitaOrbis](https://github.com/joaopedr00000/MyShell-PS4theme/releases/tag/final) · [Current source code](https://github.com/joaopedr00000/MyShell-PS4theme/tree/recovery/00.30-autoboot/native) · [Report an issue](https://github.com/joaopedr00000/MyShell-PS4theme/issues)
 
-Special thanks to **OlitroxBoii134** for helping test VitaOrbis on PS Vita and providing valuable feedback.
+[English](#english) | [Português (Brasil)](#português-brasil)
 
----
+**Version:** 00.30 — Direct Launch · **Title ID:** `ORBS00001` · **Platform:** PS Vita.
 
-# MyShell v1.4.0 🎮
+## English
 
-**A PS5-inspired, customizable homebrew launcher for PlayStation Vita.**
+VitaOrbis recreates the look and feel of the PlayStation 4 interface on the PS Vita. It is a standalone native C/VitaSDK application, not a PS4 emulator or a replacement for the Vita operating system.
 
-[Download the latest release](https://github.com/ALVA-Store/MyShell/releases/latest) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/ALVA-Store/MyShell/issues) · [English installation guide](docs/UPDATE_V1_1_EN.md) · [Guía de instalación](docs/UPDATE_V1_1_ES.md)
+### Features
 
-> **Current release:** v1.4.0 · **Title ID:** `MYSH00001` · Unofficial community-developed homebrew. Not endorsed by Sony or SteamGridDB.
->
-> This launcher does not ship commercial games or ROMs. Images, sounds, fonts and other third-party resources remain subject to their respective owners' rights.
+- PS4-style welcome screen, user selection, home carousel, function area, folders, library and settings.
+- Animated blue background, optional game artwork, native START button legends and smooth navigation.
+- Installed-title discovery, recent activity, favorites, manual classification and library sorting by name, last use or installation date.
+- PlayStation Store recreation with a **local installed-title catalog**, search, product pages, cart simulation, dynamic background and original-style 5.8-second loading sequence. No real PSN purchases or downloads.
+- What's New based on local activity, Capture Gallery, Media Player, camera-based Playroom and a simulated offline Internet Browser.
+- Local photo previews and experimental video playback (H.264/AAC MP4/M4V; compatible formats only).
+- User/profile display, local system information where supported, 12/24-hour clock and low-battery notices.
+- Independent background music and sound effects with adjustable volume.
+- Direct Launch: a revised app launch sequence intended to avoid the system confirmation when leaving VitaOrbis.
+- Optional VitaOrbisBoot V6 plugin for startup and automatic return to the home screen after a game closes.
+- Six interface languages: English, Brazilian Portuguese, Spanish, French, Italian and German.
 
-## What's new in v1.4.0 (includes unreleased v1.3.0 improvements)
-- **Future carousel:** a new home layout with large horizontal artwork for the selected game, custom transitions, and Smooth Bounce animations in Future and Classic.
-- **Dynamic Themes:** a new visual way to experience MyShell.
-- **Animated WebP covers (experimental):** optional user-provided animated horizontal art for Future.
-- **CRT effects:** Intense, RGB Phosphors, and experimental CPU Phosphors, now available across the MyShell interface.
-- **More control over performance:** adjustable Future artwork preload (3, 5, 7, 10, or 15 nearby horizontal covers).
-- **SteamGridDB artwork improvements:** horizontal artwork downloading, better aspect ratio, and caching.
-- **Refined Settings and search:** clearer submenus, cleaner navigation, interface polish, and the ability to check for updates inside MyShell.
-- **UI consistency:** alignment, selected-tab styling, Game Hub layout, and multilingual refinements.
+### Installation
 
-[Full release notes — English](RELEASE_NOTES_EN.md)
+1. Use a homebrew-enabled PS Vita with HENkaku/taiHEN and VitaShell.
+2. Back up `ux0:/data/VitaOrbis/` and your taiHEN configuration.
+3. Download **`VitaOrbis.vpk` from the [Final Version release](https://github.com/joaopedr00000/MyShell-PS4theme/releases/tag/final)**.
+4. Install the VPK using VitaShell. If updating VitaOrbis, install over the existing app; do not uninstall first.
+5. Launch VitaOrbis. The optional boot plugin is not required for ordinary launcher use.
 
-## Install or update
-1. Back up `ux0:/data/MyShell/` first.
-2. Download **`MyShell.vpk`** from the release's **Assets** (not GitHub's automatic source archives).
-3. Close MyShell and install the VPK with VitaShell **over the previous version**. **Do not uninstall MyShell first**.
-4. Open MyShell and check profiles, artwork, Game Library, and existing settings.
+**Use the complete release VPK (approximately 24.27 MB), not the minimal GitHub Actions build or the automatic source archives.** The CI build does not include all optional music, sound effects, visual assets and animations.
 
-The Title ID remains `MYSH00001`. Replacing the app does not intentionally erase user data stored under `ux0:/data/MyShell/`, but a backup is recommended.
+### Controls
 
-## Personalization
-- Custom avatars: `ux0:/data/MyShell/profile/*.png`
-- Covers: `ux0:/data/MyShell/covers/`
-- Backgrounds: `ux0:/data/MyShell/backgrounds/`
-- Logos: `ux0:/data/MyShell/logos/`
-- Game information: press **Square** on a selected game.
-- Profile editing: **SELECT** at the welcome screen, or inside Settings → User Experience.
-- Carousel size: configurable under Settings → Library.
-- SteamGridDB: each user must provide their own API key at [SteamGridDB](https://www.steamgriddb.com/profile/preferences/api); never post that key publicly. HexFlow does not require this key.
+| Control | Function |
+| --- | --- |
+| D-pad / left analog stick | Navigate |
+| Cross | Select / open |
+| Circle | Back (where available) |
+| Up on Home | Open the function area |
+| Down on a selected title | Information / details |
+| START | Contextual options on a game or folder |
+| L / R | Jump to first / last item in Home or Library |
+| Touch | Supported interface interactions |
 
-## Music and PSP
-- Music: `ux0:/pspemu/MUSIC/` or `ux0:/data/MyShell/music/` for compatible MP3/WAV files. `ux0:/music/` is a limited fallback.
-- PSP ISO/CSO: `ux0:/pspemu/ISO/`; PSP/PS1 EBOOT.PBP: `ux0:/pspemu/PSP/GAME/<game-folder>/EBOOT.PBP`.
-- Direct PSP/PS1 launch requires a separately configured `RETROLNCR` environment.
-- Background music is **Beta**: it can stutter during heavy loading and does not follow the player into external games.
+### Current settings
 
-## Limitations & credits
-MyShell is a homebrew launcher, **not** a replacement operating system for LiveArea. Video playback is not implemented. See [CREDITS.md](CREDITS.md) for project acknowledgments and dependencies. Report issues on [GitHub](https://github.com/ALVA-Store/MyShell/issues).
+| Menu | Available options |
+| --- | --- |
+| Health and safety | System safety guidance |
+| Network | Online game information on/off |
+| Themes | Moving background; game backgrounds |
+| Sound and Screen | System music; music volume; sound effects; effects volume (0–100%, 10% steps) |
+| Language | English, Português (Brasil), Español, Français, Italiano, Deutsch |
+| Date and Time | 12-hour / 24-hour time format |
+| System | Refresh installed titles; diagnostics; limit Home content items; tester credits; install/uninstall auto-start plugin; PS button opens VitaOrbis (Beta) |
 
-MyShell is developed by ALVA-Store with AI-assisted development. Review redistribution rights for all bundled artwork, fonts, music and other third-party resources before publishing.
+The Home content limit is 15 recent items (games/apps or folders); fixed system tiles and Library are separate. Turn off the limit in Settings → System to show all items.
+
+### Automatic startup and return
+
+The optional `VitaOrbisBoot.suprx` V6 plugin runs in SceShell without kernel hooks. Its return logic incorporates research and code adapted from [Vita-Return-to-Launcher](https://github.com/jimbob4000/Vita-Return-to-Launcher), under the MIT license.
+
+- Open **Settings → System → Install auto-start plugin** to install or upgrade the bundled plugin, then restart the console.
+- It installs under `*main` in the active taiHEN configuration, with a backup. Persistent CFW is needed for automatic startup.
+- A game launched from VitaOrbis can return directly to Home when its process closes. Suspended games and same-title restarts are distinguished from completed sessions.
+- Hold **D-pad Up or SELECT** on LiveArea to skip the return; new button or touch input can also cancel a pending automatic return.
+- Hold **L + R** during an eligible redirect to disable redirects for the session.
+- **PS button opens VitaOrbis (Beta)** is optional and off by default. It does not suppress the native system's PS-button functions.
+- To remove the plugin, use **Uninstall auto-start plugin** in the same menu and restart.
+
+Do not install another automatic launcher/return plugin alongside VitaOrbisBoot. Conflicting entries are detected; third-party plugins are not removed automatically. If needed, boot while holding L to skip taiHEN plugins, then correct your configuration.
+
+### Current limitations
+
+VitaOrbis is not a full PS4 operating system. The Store and Browser are offline simulations; PS Now and unsupported PSN services are not functional streaming or online services. Local/native data availability varies by firmware and account. BetterTrackPlug is not required or integrated. Direct Launch, the optional PS shortcut, automatic return and media compatibility remain subject to hardware testing; compilation and host replay tests do not guarantee console behavior. The Return V6 state-machine tests cover 11 simulated scenarios.
+
+## Português (Brasil)
+
+O VitaOrbis é um launcher homebrew nativo para PS Vita, inspirado na interface do PlayStation 4, desenvolvido em C com VitaSDK. Não é um emulador de PS4 nem substitui o sistema operacional do console.
+
+### Funcionalidades
+
+- Tela de boas-vindas, seleção de usuário, home, menu de funções, pastas, biblioteca e configurações no estilo PS4.
+- Fundo dinâmico, capas e fundos dos jogos, transições suaves e botão START no lugar de OPTIONS.
+- Detecção de títulos instalados, histórico recente, favoritos, classificação manual e ordenação da biblioteca.
+- PlayStation Store local com catálogo dos jogos instalados, busca, páginas de produtos e carrinho simulado. Fundo animado e carregamento de 5,8 segundos. Não realiza compras ou downloads reais da PSN.
+- What's New com atividade local, Galeria de capturas, Media Player, The Playroom com câmera e navegador simulado offline.
+- Visualização de fotos e reprodução experimental de vídeos compatíveis (MP4/M4V H.264/AAC).
+- Perfil, informações locais disponíveis, relógio de 12/24 horas e avisos de bateria.
+- Músicas e efeitos sonoros com controles de volume independentes.
+- Direct Launch: abertura direta de aplicativos, buscando eliminar a confirmação de fechamento do launcher.
+- Plugin opcional VitaOrbisBoot V6 para inicialização automática e retorno à home após encerrar um jogo.
+- Interface em seis idiomas.
+
+### Instalação
+
+1. Tenha um PS Vita desbloqueado com HENkaku/taiHEN e VitaShell.
+2. Faça backup de `ux0:/data/VitaOrbis/` e da configuração taiHEN.
+3. Baixe o **`VitaOrbis.vpk` da [release Final Version](https://github.com/joaopedr00000/MyShell-PS4theme/releases/tag/final)**.
+4. Instale pelo VitaShell sobre a versão anterior, sem desinstalá-la primeiro.
+5. Abra o VitaOrbis. O plugin de inicialização é opcional.
+
+**Use o VPK completo da release (aproximadamente 24,27 MB), e não o VPK básico do GitHub Actions ou os arquivos de código-fonte.** O pacote básico não inclui todos os áudios, texturas e animações opcionais.
+
+### Controles
+
+| Botão | Função |
+| --- | --- |
+| Direcional / analógico esquerdo | Navegar |
+| X | Selecionar / abrir |
+| Círculo | Voltar, quando disponível |
+| Cima na home | Abrir menu de funções |
+| Baixo sobre um título | Informações / detalhes |
+| START | Opções do jogo ou pasta |
+| L / R | Primeiro / último item na home ou biblioteca |
+| Touch | Interações compatíveis com a interface |
+
+### Configurações atuais
+
+| Menu | Opções disponíveis |
+| --- | --- |
+| Saúde e segurança | Orientações de segurança do sistema |
+| Rede | Informações online dos jogos |
+| Temas | Fundo em movimento; fundos dos jogos |
+| Som e tela | Música do sistema; volume da música; efeitos sonoros; volume dos efeitos (0–100%, passos de 10%) |
+| Idioma | Inglês, português brasileiro, espanhol, francês, italiano e alemão |
+| Data e hora | Formato de 12 ou 24 horas |
+| Sistema | Atualizar títulos instalados; diagnósticos; limitar itens na home; créditos do testador; instalar/desinstalar plugin de inicialização; botão PS abre VitaOrbis (Beta) |
+
+O limite padrão da home é de 15 itens recentes, incluindo jogos, aplicativos e pastas. Os atalhos fixos do sistema e a biblioteca ficam fora desse limite. Desative a opção em Configurações → Sistema para exibir todos os itens.
+
+### Plugin de inicialização e retorno
+
+O `VitaOrbisBoot.suprx` V6 utiliza a lógica adaptada do [Vita-Return-to-Launcher](https://github.com/jimbob4000/Vita-Return-to-Launcher), de jimbob4000, sob licença MIT.
+
+1. Entre em **Configurações → Sistema → Instalar plugin de inicialização automática**.
+2. Se já utiliza uma versão antiga do plugin, instale novamente para atualizar o arquivo.
+3. Reinicie o console.
+
+O launcher pode iniciar automaticamente e retornar à home ao fechar um jogo aberto por ele. O plugin verifica se o processo realmente encerrou ou se está apenas suspenso, e considera reinicializações do mesmo título.
+
+Para permanecer na LiveArea, segure **Cima ou SELECT** durante o retorno. Interagir com a LiveArea também pode cancelar um retorno pendente. **L + R** durante um redirecionamento permite desativá-lo naquela sessão. O atalho do botão PS é experimental e fica desligado por padrão.
+
+Não utilize outro plugin de retorno automático simultaneamente. A desinstalação pode ser feita nas configurações do VitaOrbis, seguida de reinicialização. Em caso de problema na inicialização, segure L ao ligar o console para ignorar os plugins taiHEN e revisar a configuração.
+
+### Limitações
+
+A loja e o navegador são simulações locais. O VitaOrbis não fornece streaming de PS Now, compras na PSN ou serviços online de PS4. Os recursos nativos dependem do firmware e da disponibilidade dos dados. A integração BetterTrackPlug foi removida. A abertura direta sem confirmação, o botão PS, o retorno automático e a compatibilidade de mídia precisam de validação em hardware. Os 11 testes simulados do plugin não substituem os testes no console físico.
+
+## Build from source / Compilar a partir do código
+
+The maintained 00.30 native source is on `recovery/00.30-autoboot`. The default branch contains historical companion/prototype material; do not use it as the current native build baseline.
+
+```sh
+git clone -b recovery/00.30-autoboot https://github.com/joaopedr00000/MyShell-PS4theme.git
+cd MyShell-PS4theme
+cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j2
+sh native/plugin/test-return.sh
+```
+
+Requires VitaSDK, libvita2d, the dependencies in [native/CMakeLists.txt](https://github.com/joaopedr00000/MyShell-PS4theme/blob/recovery/00.30-autoboot/native/CMakeLists.txt), Python 3 for packaging and a host C compiler for replay tests. Output: `build/VitaOrbis.vpk`.
+
+### Audio and complete packaging / Áudio e pacote completo
+
+Use an authorized local ZIP named `VitaOrbis-Sounds-00.30.zip` containing these 15 files at the archive root:
+
+| Paths | Format |
+| --- | --- |
+| `audio/main.ogg`, `audio/login.ogg` | Ogg Vorbis |
+| `audio/sfx/01.pcm`–`audio/sfx/11.pcm` | Mono PCM, 48 kHz, signed 16-bit little-endian |
+| `extras/error.ogg`, `extras/startup.ogg` | Ogg Vorbis |
+
+```sh
+python3 native/tools/package_sounds.py build/VitaOrbis.vpk VitaOrbis-Sounds-00.30.zip build/VitaOrbis-With-Sounds.vpk
+```
+
+This script checks archive integrity and preserves non-audio entries. It does not add missing visual assets. To preserve all visual resources, use a complete VPK already updated with the correct executable and bundled plugin as the input. Optional Easter egg animations also require their corresponding `extras/error.orb` and `extras/startup.orb` resources. Redistribute only assets you have permission to distribute.
+
+## Diagnostics / Diagnósticos
+
+Reports are local under `ux0:/data/VitaOrbis/`:
+
+- `session.log` and `previous.log`: launcher diagnostics.
+- `boot.log`: optional startup/return plugin diagnostics.
+
+Include the firmware version, the exact VPK, plugin status, steps to reproduce and relevant logs when [reporting a bug](https://github.com/joaopedr00000/MyShell-PS4theme/issues). Review logs for private information before sharing.
+
+## Credits / Agradecimentos
+
+- **OlitroxBoii134** — hardware testing and feedback.
+- **jimbob4000** — [Vita-Return-to-Launcher](https://github.com/jimbob4000/Vita-Return-to-Launcher), MIT-licensed return logic and hardware research; attribution and license included in the adapted plugin source.
+- **ALVA-Store** — original MyShell project, historical repository ancestry.
+- **VitaHomebrewDB** contributors, VitaSDK, libvita2d, HENkaku/taiHEN and the PS Vita homebrew community.
+
+VitaOrbis is an unofficial community project, not affiliated with or endorsed by Sony. PlayStation marks and third-party artwork/audio belong to their respective owners. No commercial games or ROMs are included.
+
+**Giving new life to a 2011 console. / Dando nova vida a um console de 2011.**
