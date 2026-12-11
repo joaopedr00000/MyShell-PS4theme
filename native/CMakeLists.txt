@@ -17,7 +17,18 @@ target_link_libraries(orbis vita2d freetype png jpeg z m
   ScePgf_stub ScePvf_stub SceCommonDialog_stub SceIme_stub SceIofilemgr_stub
   SceAppMgr_stub SceTouch_stub ScePower_stub SceRtc_stub
   SceKernelThreadMgr_stub SceNet_stub SceHttp_stub SceSsl_stub SceNpManager_stub SceNpBasic_stub SceRegistryMgr_stub SceAudio_stub SceCamera_stub SceAvPlayer_stub SceVideodec_stub SceAudiodec_stub SceSqlite_stub vorbisfile vorbis ogg m)
+option(ORBIS_VALCOVER "Experimental external ValCover support" OFF)
+set(ORBIS_VALCOVER_STUB "" CACHE FILEPATH "Verified ValCover weak import library")
 add_subdirectory(plugin)
+if(ORBIS_VALCOVER)
+  if(NOT EXISTS "${ORBIS_VALCOVER_STUB}")
+    message(FATAL_ERROR "ValCover weak stub is required")
+  endif()
+  foreach(t orbis orbisboot)
+    target_compile_definitions(${t} PRIVATE ORBIS_VALCOVER=1)
+    target_link_libraries(${t} SceVshBridge_stub "${ORBIS_VALCOVER_STUB}")
+  endforeach()
+endif()
 vita_create_self(eboot.bin orbis UNSAFE)
 vita_create_vpk(VitaOrbis.vpk ${VITA_TITLEID} eboot.bin
   VERSION ${VITA_VERSION} NAME ${VITA_APP_NAME}
