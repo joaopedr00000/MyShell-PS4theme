@@ -1674,14 +1674,7 @@ static void home_draw(void){
 #include "boot_manager.h"
 #include "../valcover_api.h"
 #ifdef ORBIS_VALCOVER
-static void ob_cover_toggle(void){
-    if(ob_exists(DATA "/cover.enable")){
-        sceIoRemove(DATA "/cover.enable");vc_hide();snprintf(status,sizeof status,"ValCover disabled");return;
-    }
-    if(!ob_installed()||!vc_present()){snprintf(status,sizeof status,"Install ValCover and updated boot plugin, then reboot");return;}
-    if(!ob_flag(DATA "/cover.enable")){snprintf(status,sizeof status,"Cannot enable ValCover");return;}
-    snprintf(status,sizeof status,"ValCover enabled (experimental)");
-}
+#include "cover_manager.h"
 #endif
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System",NULL,NULL,NULL,"Date and Time"};
 /* Keep settings_group indices unchanged; presentation order is independent. */
@@ -1749,7 +1742,7 @@ static void settings_draw(void){
         else if(g==9){labels[0]="Time Format";values[0]=clock_12h?"12-hour":"24-hour";}
         else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install auto-start plugin";values[4]=ob_installed()?"Installed":"Off";labels[5]="Uninstall auto-start plugin";labels[6]="PS button opens VitaOrbis (Beta)";values[6]=ob_ps_enabled()&&ob_installed()?"On":"Off";
 #ifdef ORBIS_VALCOVER
-            labels[7]="ValCover transitions (Beta)";values[7]=!vc_present()?"Not installed":vc_enabled()?"On":"Off";
+            labels[7]="Install / remove ValCover (Beta)";values[7]=vc_setting_value();
 #endif
         }
         setting_selection(x,base+sub_focus*43.f,w);
@@ -2133,7 +2126,7 @@ static void input(unsigned p){
             else if(g==9){clock_12h=!clock_12h;clock_config(1);}
             else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(settings_item==4)ob_change(1);else if(settings_item==5)ob_change(0);else if(settings_item==6)ob_toggle_ps();
 #ifdef ORBIS_VALCOVER
-            else if(settings_item==7)ob_cover_toggle();
+            else if(settings_item==7)vc_change();
 #endif
             }
         }return;
