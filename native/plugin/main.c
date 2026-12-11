@@ -3,6 +3,7 @@
 #include <vitasdk.h>
 #include <string.h>
 #include <psp2/touch.h>
+#include "../valcover_api.h"
 /* Return state and buffered LiveArea input adapted from jimbob4000/Vita-Return-to-Launcher.
  * https://github.com/jimbob4000/Vita-Return-to-Launcher (plugin/main.c)
  * MIT License
@@ -170,6 +171,38 @@ static SceUID restart_pid(const char *id){
     return sceAppMgrGetIdByName(&pid,id)>=0&&alive(pid,id)?pid:-1;
 }
 static void discard_handoff(void){sceIoRemove(DIR "/boot.launch");}
+#ifdef ORBIS_VALCOVER
+static int vc_registered=0,vc_watch_pid=0;
+static int vc_begin(void){
+    if(!vc_enabled())return 0;
+    if(!vc_registered){
+        int rc=valCoverSetShell();
+        note_rc("ValCover register shell",rc);
+        if(rc<2)return 0; /* only tested ABI v2 (upstream v1.3.0) */
+        vc_registered=1;mark(DIR "/cover.ready");
+    }
+    return 1;
+}
+static void vc_sync(int pid,int keep_cover){
+    if(!vc_begin()){
+        if(vc_registered&&vc_present()){valCoverWatch(0);vc_hide();}
+        if(vc_registered){sceIoRemove(DIR "/cover.ready");vc_registered=0;}
+        vc_watch_pid=0;return;
+    }
+    if(pid!=vc_watch_pid){
+        valCoverWatch(pid);
+        vc_watch_pid=pid;
+        if(!pid&&!keep_cover)vc_hide();
+    }
+}
+static void vc_cancel(void){
+    if(vc_registered&&vc_present()){valCoverWatch(0);vc_hide();}
+    vc_watch_pid=0;
+}
+#else
+static void vc_sync(int pid,int keep_cover){(void)pid;(void)keep_cover;}
+static void vc_cancel(void){}
+#endif
 static int loop(SceSize n,void *arg){
     (void)n;(void)arg;
     int cold=1,boot_pending=1,stable=0,session_off=0,conflict_checked=0,disabled_seen=0;
@@ -179,6 +212,9 @@ static int loop(SceSize n,void *arg){
     uint64_t request_at=0,gone_at=0,left_at=0,skip_at=0,wait_at=0,retry_at=0;
     uint64_t start=sceKernelGetProcessTimeWide();
     int ps_was_enabled=0;
+#ifdef ORBIS_VALCOVER
+    int vc_marker_cleared=0;
+#endif
     /* Do not write anything in module_start or before storage/shell readiness.
        Preserve the known working cold-boot shell signal and direct-home marker. */
     while(!stop){
@@ -190,12 +226,12 @@ static int loop(SceSize n,void *arg){
         uint64_t now=sceKernelGetProcessTimeWide();
         ReturnInput in;return_input(&in);
         if(exists(DIR "/boot.disabled")){
-            ps_reset();waiting=request=0;tracked_pid=-1;gone_at=retry_at=0;stable=0;
+            vc_cancel();ps_reset();waiting=request=0;tracked_pid=-1;gone_at=retry_at=0;stable=0;
             if(!disabled_seen&&!cold){discard_handoff();sceIoRemove(DIR "/boot.return");}
             disabled_seen=1;boot_pending=0;continue;
         }
         disabled_seen=0;
-        if(session_off)continue;
+        if(session_off){vc_cancel();continue;}
         SceInt32 ids[16]={0};
         int nr=sceAppMgrGetRunningAppIdListForShell(ids,16);
         if(nr<0){stable=0;continue;}
@@ -231,8 +267,11 @@ static int loop(SceSize n,void *arg){
             conflict_checked=1;
             if(other_redirect()){note("another launcher/autoboot plugin configured; VitaOrbis redirects disabled");session_off=1;continue;}
         }
+        #ifdef ORBIS_VALCOVER
+        if(!vc_marker_cleared){sceIoRemove(DIR "/cover.ready");vc_marker_cleared=1;}
+#endif
         if(exists(DIR "/boot.exit")){
-            ps_reset();waiting=request=0;tracked_pid=-1;gone_at=retry_at=0;boot_pending=0;stable=0;
+            vc_cancel();ps_reset();waiting=request=0;tracked_pid=-1;gone_at=retry_at=0;boot_pending=0;stable=0;
             discard_handoff();sceIoRemove(DIR "/boot.return");
             if(!launcher)sceIoRemove(DIR "/boot.exit");
             continue;
@@ -242,8 +281,11 @@ static int loop(SceSize n,void *arg){
             if(tracked_pid>0){note("return cancelled: launcher opened manually");tracked_pid=-1;gone_at=retry_at=0;}
             boot_pending=0;stable=0;
         }
+        /* Register in SceShell before launcher dispatch. Watch only tracked
+           games; native system app dialogs must remain visible. */
+        vc_sync(tracked_pid>0&&strncmp(tracked,"NPXS",4)?tracked_pid:0,waiting||request);
         if(waiting){
-            if(now-wait_at>=VERIFY_US){note("accepted launch not observed; no duplicate launch");waiting=0;sceIoRemove(DIR "/boot.return");}
+            if(now-wait_at>=VERIFY_US){note("accepted launch not observed; no duplicate launch");waiting=0;vc_cancel();sceIoRemove(DIR "/boot.return");}
             continue;
         }
         /* Explicit PS shortcut remains opt-in and uses the previous URI flags.
@@ -271,7 +313,7 @@ static int loop(SceSize n,void *arg){
         if(request){
             if(other&&!strcmp(fg,target)){
                 tracked_pid=fgpid;memcpy(tracked,fg,16);was_front=1;left_at=0;
-                request=0;gone_at=retry_at=0;discard_handoff();note("tracking requested title");note(tracked);
+                request=0;gone_at=retry_at=0;discard_handoff();note("tracking requested title");note(tracked);vc_sync(strncmp(tracked,"NPXS",4)?tracked_pid:0,1);
             }else if((other&&strcmp(fg,target))||now-request_at>=HANDOFF_US||
                      (livearea&&now-request_at>INPUT_GRACE_US&&(in.pressed||in.touched))){
                 note("handoff cancelled: unrelated app, input, or timeout");request=0;discard_handoff();
@@ -315,11 +357,16 @@ static int loop(SceSize n,void *arg){
             }
             if((skip_at&&now-skip_at<=SKIP_LOOKBACK_US)||
                (now-gone_at>INPUT_GRACE_US&&(in.pressed||in.touched))){
-                note("return cancelled: user chose LiveArea");tracked_pid=-1;gone_at=retry_at=0;continue;
+                note("return cancelled: user chose LiveArea");vc_cancel();tracked_pid=-1;gone_at=retry_at=0;continue;
             }
             if(now-gone_at<(restart_ok?RESTART_US:RETURN_US))continue;
-            if(!retry_at)retry_at=now;
-            if(now-retry_at>=RETRY_US){note("return retries exhausted");tracked_pid=-1;gone_at=retry_at=0;continue;}
+            if(!retry_at){
+                retry_at=now;
+#ifdef ORBIS_VALCOVER
+                if(strncmp(tracked,"NPXS",4)&&vc_begin())valCoverShow(3000);
+#endif
+            }
+            if(now-retry_at>=RETRY_US){note("return retries exhausted");vc_cancel();tracked_pid=-1;gone_at=retry_at=0;continue;}
             if(!exists("ux0:app/" TITLE "/eboot.bin")){tracked_pid=-1;gone_at=retry_at=0;continue;}
             mark(DIR "/boot.return");
             int rc=sceAppMgrLaunchAppByUri(0x20000,"psgm:play?titleid=" TITLE);
@@ -345,6 +392,7 @@ static int loop(SceSize n,void *arg){
         if(rc>=0){waiting=1;wait_at=now;}
         else sceIoRemove(DIR "/boot.return");
     }
+    vc_cancel();
     return 0;
 }
 int module_start(SceSize n,const void *arg){(void)n;(void)arg;stop=0;thread=sceKernelCreateThread("OrbisBoot",loop,0x40,0x10000,0,0,NULL);if(thread>=0)sceKernelStartThread(thread,0,NULL);return SCE_KERNEL_START_SUCCESS;}
