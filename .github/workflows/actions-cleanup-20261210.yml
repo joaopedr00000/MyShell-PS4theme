@@ -1,0 +1,71 @@
+name: One-time VitaOrbis Actions cleanup
+on:
+  push:
+    branches: ['maintenance/actions-cleanup-20261210']
+    paths: ['.github/workflows/actions-cleanup-20261210.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cleanup:
+    if: github.repository == 'joaopedr00000/MyShell-PS4theme' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Prune obsolete completed runs and their artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os, json, subprocess, time
+          from datetime import datetime, timezone
+          root='repos/'+os.environ['GITHUB_REPOSITORY']
+          own=int(os.environ['GITHUB_RUN_ID'])
+          cutoff=datetime(2026,12,11,1,22,11,tzinfo=timezone.utc)
+          def api(path,*args):
+              return subprocess.check_output(['gh','api',path,*args],text=True)
+          def pages(path,key=None):
+              return [x for p in json.loads(api(path,'--paginate','--slurp')) for x in (p[key] if key else p)]
+          runs=pages(root+'/actions/runs?per_page=100','workflow_runs')
+          artifacts=pages(root+'/actions/artifacts?per_page=100','artifacts')
+          tags={x['commit']['sha'] for x in pages(root+'/tags?per_page=100')}
+          def release_assets():
+              return sorted((r['id'],r['tag_name'],a['id'],a['name'],a['size'],a.get('digest')) for r in pages(root+'/releases?per_page=100') for a in r['assets'])
+          before=release_assets()
+          runs.sort(key=lambda r:r['created_at'],reverse=True)
+          keep={own}|{r['id'] for r in runs[:10]}
+          seen=set()
+          for r in runs:
+              if r['status']=='completed' and r['conclusion']=='success':
+                  key=(r['workflow_id'],r['head_branch'])
+                  if key not in seen:
+                      seen.add(key);keep.add(r['id'])
+          def eligible(r):
+              label=(r.get('name','')+' '+(r.get('head_branch') or '')).lower()
+              return (r['status']=='completed' and r['id'] not in keep and r['head_sha'] not in tags
+                  and datetime.fromisoformat(r['created_at'].replace('Z','+00:00'))<cutoff
+                  and datetime.fromisoformat(r['updated_at'].replace('Z','+00:00'))<cutoff
+                  and not any(s in label for s in ('publish','release/','release-','official release','deploy')))
+          candidates=[r for r in runs if eligible(r)]
+          print(f'Initial runs: {len(runs)}, initial artifacts: {len(artifacts)}, candidates: {len(candidates)}',flush=True)
+          removed=skipped=failed=0
+          for r in candidates:
+              endpoint=f"{root}/actions/runs/{r['id']}"
+              try:
+                  current=json.loads(api(endpoint))
+                  if not eligible(current) or any(current[k]!=r[k] for k in ('head_sha','run_attempt','conclusion','updated_at')):
+                      skipped+=1;continue
+                  api(endpoint,'-X','DELETE','--silent')
+                  removed+=1
+                  print(f"Deleted {r['id']}",flush=True)
+                  time.sleep(.15)
+              except Exception as e:
+                  failed+=1;print(f"Failed {r['id']}: {e}",flush=True)
+          remaining=pages(root+'/actions/runs?per_page=100','workflow_runs')
+          left=pages(root+'/actions/artifacts?per_page=100','artifacts')
+          unchanged=release_assets()==before
+          summary=f"Initial runs: {len(runs)}\nDeleted runs: {removed}\nSkipped: {skipped}\nFailed: {failed}\nRemaining runs: {len(remaining)}\nInitial artifacts: {len(artifacts)}\nRemaining artifacts: {len(left)}\nRelease assets unchanged: {unchanged}\n"
+          print(summary,flush=True)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write(summary)
+          raise SystemExit(bool(failed or not unchanged))
+          PY
