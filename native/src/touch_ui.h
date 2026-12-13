@@ -32,7 +32,7 @@ static void touch_tap(float x,float y,int held){
     if(option_open){float bx=960-286*smooth01(option_mix);if(x<bx){input(SCE_CTRL_CIRCLE);return;}int top=option_pos>7?option_pos-7:0;for(int i=top;i<13&&i<top+8;i++)if(hit(x,y,bx+13,105+(i-top)*47,260,42)){option_pos=i;input(SCE_CTRL_CROSS);return;}return;}
     if(zone==LIBRARY&&sort_open){for(int i=0;i<4;i++)if(hit(x,y,528,138+i*38,354,35)){sort_choice=i;input(SCE_CTRL_CROSS);return;}input(SCE_CTRL_CIRCLE);return;}
     if(zone==WELCOME){input(SCE_CTRL_CROSS);return;}
-    if(zone==LOGIN){for(int i=0;i<3;i++)if(hit(x,y,480+(i-1)*172-72,229,144,174)){profile=i;input(SCE_CTRL_CROSS);return;}return;}
+    if(zone==LOGIN){for(int i=0;i<3;i++)if(hit(x,y,480+(i-1)*gfx_size(172)-gfx_size(72),237-(gfx_size(144)-126)/2,gfx_size(144),gfx_size(174))){profile=i;input(SCE_CTRL_CROSS);return;}return;}
     if(zone==HOME||zone==FUNCTIONS||zone==DETAILS){
         if(zone==FUNCTIONS){if(function==2&&x>=222&&x<751&&y>=88&&y<304&&friend_status==0&&friend_display_count>0){int i=(int)((y-88)/72);if(i<friend_display_count){touch_func(2);ref_social_tab=1;ref_social_rail=0;social_item=i;}return;}for(int i=0;i<FUNC_COUNT;i++)if(hit(x,y,85+79*i-36,function_y-36,72,100)){touch_func(i);return;}}
         else if(y<64){if(x>=45&&x<91)touch_func(0);else if(x>=91&&x<143)touch_func(1);else if(x>=340&&x<401)touch_func(2);else if(x>=401&&x<630)touch_func(7);else if(x>=635&&x<745)touch_func(8);return;}
@@ -59,7 +59,7 @@ static void touch_tap(float x,float y,int held){
     }
     if(zone==LIBRARY){
         if(hit(x,y,520,74,370,32)){input(SCE_CTRL_TRIANGLE);return;}
-        float c=smooth01(lib_collapse),gx=295-151*c,step=(890-gx+4)/3,cw=step-4,ih=cw*.49f,rs=ih+4,sc=lib_scroll/LIB_STEP*rs;
+        float c=smooth01(lib_collapse),gx=295-151*c,step=(890-gx+4)/3,cw=step-4,ih=fminf(cw*.59f,gfx_size(cw*.49f)),rs=ih+4,sc=lib_scroll/LIB_STEP*rs;
         if(x<gx-4){for(int i=0;i<4;i++)if(hit(x,y,65,162+i*42,cat_focus?178:65,42)){cat_focus=1;int c=folder_cat_slot(i);if(cat!=c){cat=c;rebuild_library();}return;}return;}
         if(!cat_focus&&lib_count){float ft=(lib_pos/LIB_COLS)*rs;sc=fmaxf(sc,ft+ih+2-(542-125));sc=fmaxf(0,fminf(sc,ft));}
         if(y<122)return;
@@ -70,7 +70,7 @@ static void touch_tap(float x,float y,int held){
     }
     if(zone==SETTINGS||zone==SETTINGS_SUB){
         int n=zone==SETTINGS?SETTINGS_MENU_N:settings_rows(settings_group);
-        for(int i=0;i<n;i++)if(hit(x,y,140,80+i*43-(zone==SETTINGS?settings_list_scroll:0),679,43)&&y>=77&&y<466){
+        for(int i=0;i<n;i++)if(hit(x,y,140,80+i*gfx_row()-(zone==SETTINGS?settings_list_scroll:0),679,gfx_row())&&y>=77&&y<466){
             if(zone==SETTINGS){setting=i;input(SCE_CTRL_CROSS);}
             else {int same=settings_item==i;settings_item=i;
                 if(settings_group!=5||i<4||same)input(SCE_CTRL_CROSS);
@@ -120,7 +120,7 @@ static int touch_mode(float x,float y,int axis){
     if(zone==PHOTO_VIEW&&axis==1&&!media_panel&&!media_information)return TD_PHOTO;
     return TD_NONE;
 }
-static float touch_stride(int mode){return mode==TD_HOME?108:mode==TD_HOME_FOLDER?105:mode==TD_FUNCTION?79:mode==TD_NEWS?(tg.axis==1?220:108):mode==TD_LIBRARY?(tg.axis==1?155:112):mode==TD_GALLERY?(tg.axis==1?200:116):mode==TD_LIST?61:mode==TD_STORE?35:mode==TD_INFO?24:180;}
+static float touch_stride(int mode){return mode==TD_HOME?gfx_size(108):mode==TD_HOME_FOLDER?105:mode==TD_FUNCTION?79:mode==TD_NEWS?(tg.axis==1?220:108):mode==TD_LIBRARY?(tg.axis==1?155:112):mode==TD_GALLERY?(tg.axis==1?200:116):mode==TD_LIST?61:mode==TD_STORE?35:mode==TD_INFO?24:180;}
 static void touch_delta(float d){
     if(tg.mode==TD_HOME){touch_home_set(touch_home_index-d/touch_stride(TD_HOME));return;}
     if(!tg.mode)return;

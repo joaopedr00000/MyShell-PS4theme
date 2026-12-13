@@ -917,8 +917,8 @@ static void update_layout(void){
     for(int i=0;i<=home_count;i++){
         float goal=i==home_pos&&zone!=FUNCTIONS?1:0;
         tile_scale[i]+=(goal-tile_scale[i])*k;
-        tile_size[i]=100-8*function_mix+66*tile_scale[i];
-        tile_x[i]=x;x+=tile_size[i]+3;
+        tile_size[i]=gfx_size(100-8*function_mix+66*tile_scale[i]);
+        tile_x[i]=x;x+=tile_size[i]+gfx_size(3);
     }
     /* Anchor selected tile near the left, even at the end of the row. */
     float target=fmaxf(0,tile_x[home_pos]-124);
@@ -1405,7 +1405,7 @@ static int footer_layout(int type,FooterHint h[3]){
     if(type==FOOT_APP||type==FOOT_FOLDER||type==FOOT_FRIENDS)h[n++]=(FooterHint){RB_START,"Options Menu",SCE_CTRL_START,0,35,sc,0};
     /* Keep the original English anchors when possible; longer translations
        push the next hint right, never into the profile region. */
-    float total=0;for(int i=0;i<n;i++)total+=h[i].w+4+vita2d_pgf_text_width(font,sc,tr(h[i].label))+18;
+    float total=0;for(int i=0;i<n;i++){h[i].w=gfx_size(h[i].w);total+=h[i].w+4+vita2d_pgf_text_width(font,sc,tr(h[i].label))+18;}
     if(total>630-x){float fixed=0;for(int i=0;i<n;i++)fixed+=h[i].w+22;sc*=fmaxf(.35f,(630-x-fixed)/fmaxf(1,total-fixed));}
     for(int i=0;i<n;i++){
         float anchor=x;
@@ -1420,7 +1420,7 @@ static void footer_hints_draw(int type,float y,float baseline){
     FooterHint h[3];int n=footer_layout(type,h);
     for(int i=0;i<n;i++){
         int start=h[i].icon==RB_START;
-        ref_button(h[i].icon,h[i].x,y+(start?7:5),h[i].w,start?13:18);
+        ref_button(h[i].icon,h[i].x,y+(start?7:5),h[i].w,gfx_size(start?13:18));
         if(start)centered(h[i].x+h[i].w/2,y+17,.46f,WHITE,"START");
         text(h[i].x+h[i].w+4,y+baseline,h[i].scale,WHITE,h[i].label);
     }
@@ -1447,9 +1447,9 @@ static void vita_local_clock(char *out,size_t n){
 }
 static void shoulder_hint(float x,float y,const char *key,const char *label){
     int id=key[0]=='L'?12:13;
-    if(ui_tex[id])fit_art(ui_tex[id],x,y+6,32,18,0);
+    if(ui_tex[id])fit_art(ui_tex[id],x,y+6,gfx_size(32),gfx_size(18),0);
     else centered(x+16,y+20,.70f,WHITE,key);
-    ui_fit_text(x+39,y+21,.72f,162,WHITE,label);
+    ui_fit_text(x+gfx_size(39),y+21,.72f,162,WHITE,label);
 }
 static void draw_home_footer(void){
     /* Draw after the home cards/details so the footer sits over the content.
@@ -1499,13 +1499,13 @@ static void topbar(void){
     char clock[32];vita_local_clock(clock,sizeof clock);
     
 
-    ui_icon(0,58,21,25);ui_icon(1,101,21,25);
-    ui_icon(2,355,20,29);
+    ui_icon(0,58,21,gfx_size(25));ui_icon(1,101,21,gfx_size(25));
+    ui_icon(2,355,20,gfx_size(29));
     /* ONLINE is state 3; signed-in alone is not an online claim. */
     presence_dot(405,34);
     if(profile==1&&avatar_tex)fit_art(avatar_tex,415,19,30,30,1);else glyph(I_USER,415,23,25,WHITE);
     text(451,44,.76,WHITE,profile==2?"Guest":profile==0?"New User":player_name);
-    ui_icon(4,650,25,22);
+    ui_icon(4,650,25,gfx_size(22));
     if(profile==1&&trophy_home_total>=0){char total[32];snprintf(total,sizeof total,"%lld",trophy_home_total);text(677,44,.68f,WHITE,total);}
 
     text(910-vita2d_pgf_text_width(font,1.f,clock),44,1,WHITE,clock);
@@ -1545,7 +1545,7 @@ static void login_draw(void){
     centered(480,138,1.03f,WHITE,"Who is using this console?");
     const char *names[]={"New User",player_name,"Guest"};
     for(int i=0;i<3;i++){
-        float k=profile_scale[i],sz=126+16*k,x=480+(i-1)*172-sz/2,y=237-(sz-126)/2;
+        float k=profile_scale[i],sz=gfx_size(126+16*k),x=480+(i-1)*gfx_size(172)-sz/2,y=237-(sz-126)/2;
         gradient(x,y,sz,sz,C(47,141,219,200),C(12,57,134,220));
         if(i==1&&avatar_tex)fit_art(avatar_tex,x,y,sz,sz,1);else glyph(i==0?I_PLUS:I_USER,x+sz*.265f,y+sz*.265f,sz*.47f,WHITE);
         float a=ui_alpha;ui_alpha*=.8f+.2f*k;
@@ -1623,7 +1623,7 @@ static void home_draw(void){
         text(910-vita2d_pgf_text_width(font,.92f,clock),57,.92f,WHITE,clock);
         for(int i=0;i<FUNC_COUNT;i++){
             float cx=85.f+79.f*i,cy=function_y;
-            float q=function_scale[i],sz=25.f+24.f*q;
+            float q=function_scale[i],sz=gfx_size(25.f+24.f*q);
             ui_alpha=a*function_mix*(.52f+.48f*q);
             if(i==7){
                 if(profile==1&&avatar_tex)fit_art(avatar_tex,cx-sz/2,cy-sz/2,sz,sz,1);
@@ -1672,12 +1672,8 @@ static void home_draw(void){
     if(zone==HOME&&home_collection(selected)!=-1)folder_home_draw();
 
 }
-#include "boot_manager.h"
+#include "rtl_io.h"
 #include "rtl_manager.h"
-#include "../valcover_api.h"
-#ifdef ORBIS_VALCOVER
-#include "cover_manager.h"
-#endif
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System",NULL,NULL,NULL,"Date and Time"};
 /* Keep settings_group indices unchanged; presentation order is independent. */
 /* Only settings with a working local action or real read-only data remain. */
@@ -1685,7 +1681,7 @@ static const char *settings_groups[]={"Health and safety","Network","Themes","So
 static const int settings_map[SETTINGS_MENU_N]={0,1,7,8,3,2,9,4,5};
 static int settings_social_return;
 static const char *settings_menu_names[SETTINGS_MENU_N]={"Health and safety","Network","Notifications","Users","Sound and Screen","Themes","Date and Time","Language","System"};
-static void settings_menu_icon(int i,float x,float y){static const int sprites[]={1,4,5,6,11,12,18,19,21};settings_sprite(sprites[i],x,y,26);}
+static void settings_menu_icon(int i,float x,float y){static const int sprites[]={1,4,5,6,11,12,18,19,21};settings_sprite(sprites[i],x,y,gfx_size(26));}
 static float settings_list_scroll;
 /* Settings reference: 1352x782 -> 960x544, footer separator y=486.
  * Keep it independent from the transient home footer and within the safe area. */
@@ -1700,20 +1696,17 @@ static void settings_ref_footer(void){
     text(x+32,507,scale,WHITE,name);
     /* No PS Plus badge without confirmed entitlement. */
 }
-static int settings_rows(int g){const int n[]={2,1,2,6,LANG_COUNT,8,0,0,0,1};
-#ifdef ORBIS_VALCOVER
-    if(g==5)return 9;
-#endif
+static int settings_rows(int g){const int n[]={2,1,2,6,LANG_COUNT,6,0,0,0,1};
     return g>=0&&g<10?n[g]:0;}
 static void page_title(const char *name){ui_fit_text(54,57,1.25f,852,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
 static void page_footer(void){box(0,480,960,1,C(157,203,255,70));user_footer(482);}
 #include "gallery.h"
 static void setting_line(float x,float y,float width,const char *label,const char *value,int icon){
-    if(icon==24)settings_sprite(23,x+7,y+6,22);else if(icon>=0)ui_icon(icon,x+7,y+6,22);
+    if(icon==24)settings_sprite(23,x+7,y+6,gfx_size(22));else if(icon>=0)ui_icon(icon,x+7,y+6,22);
     float vs=value?ui_fit_scale(value,.75f,width*.38f):0;
     float vw=value?vita2d_pgf_text_width(font,vs,tr(value)):0;
     float available=width-(icon>=0?39:13)-18-(value?vw+22:0);
-    ui_fit_text(x+(icon>=0?39:13),y+23,.86f,fmaxf(1,available),WHITE,label);
+    ui_fit_text(x+(icon>=0?gfx_size(39):13),y+23,.86f,fmaxf(1,available),WHITE,label);
     if(value)text(x+width-vw-16,y+23,vs,LIGHT,value);
     box(x,y+40,width,1,C(140,193,248,52));
 }
@@ -1724,12 +1717,12 @@ static void settings_draw(void){
     ui_fit_text(48,51,1.42f,864,WHITE,zone==SETTINGS?"Settings":settings_groups[settings_group]);box(0,62,960,1,C(157,203,255,66));settings_ref_footer();
     float x=140,base=80,w=679;
     if(zone==SETTINGS){
-        float target=fmaxf(0,fminf((SETTINGS_MENU_N-8)*43.f,(setting-7)*43.f));
+        float row=gfx_row();int visible=(int)(386/row);float target=fmaxf(0,fminf((SETTINGS_MENU_N-visible)*row,(setting-visible+1)*row));
         settings_list_scroll+=(target-settings_list_scroll)*(1-expf(-18.f*dt));
-        float sy=base+settings_focus*43.f-settings_list_scroll;
+        float sy=base+settings_focus*row-settings_list_scroll;
         vita2d_set_clip_rectangle(137,77,830,466);vita2d_enable_clipping();
-        for(int i=0;i<SETTINGS_MENU_N;i++){float y=base+i*43.f-settings_list_scroll;if(y+43<77||y>466)continue;settings_menu_icon(i,x+9,y+7);ui_fit_text(x+47,y+28,.90f,w-64,WHITE,settings_menu_names[i]);box(x+43,y+42,w-43,1,C(150,199,255,70));}
-        box(x,sy,w,42,C(42,112,207,18));outline(x,sy,w,42);vita2d_disable_clipping();
+        for(int i=0;i<SETTINGS_MENU_N;i++){float y=base+i*row-settings_list_scroll;if(y+row<77||y>466)continue;settings_menu_icon(i,x+9,y+7);ui_fit_text(x+gfx_size(47),y+gfx_size(28),.90f,w-64,WHITE,settings_menu_names[i]);box(x+43,y+row-1,w-43,1,C(150,199,255,70));}
+        box(x,sy,w,row-1,C(42,112,207,18));outline(x,sy,w,row-1);vita2d_disable_clipping();
 
 
     }else{
@@ -1739,19 +1732,13 @@ static void settings_draw(void){
         if(g==0){labels[0]="Read the PS Vita system safety guide.";labels[1]="Stop playing if you feel unwell.";}
         else if(g==1){labels[0]="Online game info";values[0]=online_info?"On":"Off";}
         else if(g==2){labels[0]="Moving background";values[0]=dynamic_theme?"On":"Off";labels[1]="Game backgrounds";values[1]=game_art?"On":"Off";}
-        else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;labels[4]="Text DPI";values[4]=dpi;labels[5]="Antialiasing (restart)";values[5]=gfx_msaa?"MSAA 2x":"Off";}
+        else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;labels[4]="Interface scale (DPI)";values[4]=dpi;labels[5]="Antialiasing (restart)";values[5]=gfx_msaa?"MSAA 2x":"Off";}
         else if(g==4){for(int i=0;i<LANG_COUNT;i++){labels[i]=lang_names[i];values[i]=i==language?"✓":NULL;}}
         else if(g==9){labels[0]="Time Format";values[0]=clock_12h?"12-hour":"24-hour";}
-        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install auto-start plugin";values[4]=ob_installed()?"Installed":"Off";labels[5]="Uninstall auto-start plugin";labels[6]="PS button opens VitaOrbis (Beta)";values[6]=ob_ps_enabled()&&ob_installed()?"On":"Off";
-#ifdef ORBIS_VALCOVER
-            labels[7]="Install / remove ValCover (Beta)";values[7]=vc_setting_value();
-            labels[8]="Return to Launcher 1.2.0";values[8]=rtl_value();
-#else
-            labels[7]="Return to Launcher 1.2.0";values[7]=rtl_value();
-#endif
+        else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install / repair Return to Launcher";values[4]=rtl_value();labels[5]="Uninstall Return to Launcher";values[5]=rtl_state()==1?"Installed":"Off";
         }
-        setting_selection(x,base+sub_focus*43.f,w);
-        for(int i=0;i<n;i++)setting_line(x,base+i*43.f,w,labels[i],values[i],24);
+        float row=gfx_row(),yy=base+sub_focus*row;box(x,yy,w,row-3,C(42,112,207,40));outline(x,yy,w,row-3);
+        for(int i=0;i<n;i++){float y=base+i*row;setting_line(x,y,w,labels[i],values[i],24);}
     }
 }
 #include "native_social.h"
@@ -1866,7 +1853,7 @@ static void list_draw(void){
         /* Video 09:01–09:29: rail text fades, grid expands from x=295 to x=144.
            1920x1080 reference scaled to 960x544; keep right edge at x=890. */
         float collapse=smooth01(lib_collapse),gx=295.f-151.f*collapse;
-        float step=(890.f-gx+4.f)/3.f,cw=step-4.f,ih=cw*.49f,rstep=ih+4.f;
+        float step=(890.f-gx+4.f)/3.f,cw=step-4.f,ih=fminf(cw*.59f,gfx_size(cw*.49f)),rstep=ih+4.f;
         float a=ui_alpha;ui_alpha=a*(1.f-collapse);
         text(79,150,.75f,LIGHT,"This PS Vita");
         if(cat_focus&&!sort_open){float yy=roundf(162+lib_rail_focus*42);outline(69,yy,172,42);}
@@ -1913,11 +1900,11 @@ static void list_draw(void){
             else glyph(apps[ix].kind==GAMES?I_GAME:I_APP,x+ih*.26f,y+ih*.25f,ih*.48f,LIGHT);}
             /* Wrap names into the adjacent text panel rather than truncating after one line. */
             const char *p=item_name(ix);float width=cw-ih-9,fs=.75f+collapse*.07f;
-            for(int line=0;*p&&line<4;line++){char buf[128];size_t n=strlen(p);if(n>127)n=127;
+            for(int line=0;*p&&line<4&&15+line*gfx_size(16)<ih-3;line++){char buf[128];size_t n=strlen(p);if(n>127)n=127;
                 while(n&&((unsigned char)p[n]&0xc0)==0x80)n--;memcpy(buf,p,n);buf[n]=0;
                 while(n&&vita2d_pgf_text_width(font,fs,buf)>width){do{n--;}while(n&&((unsigned char)buf[n]&0xc0)==0x80);buf[n]=0;}
                 if(!n)break;size_t cut=n;if(p[n]&&p[n]!=' '){while(cut>0&&buf[cut-1]!=' ')cut--;if(cut>0){n=cut;buf[n]=0;}}
-                text(x+ih+4,y+15+line*16,fs,WHITE,buf);p+=n;while(*p==' ')p++;
+                text(x+ih+4,y+15+line*gfx_size(16),fs,WHITE,buf);p+=n;while(*p==' ')p++;
             }
         }
         if(!cat_focus&&lib_count&&!sort_open){
@@ -2016,25 +2003,13 @@ static void launch_at_exit(void){
     unsigned old_recent=app->recent,old_counter=recent_counter;
     uint64_t old_date=app->local_launch;
     app->recent=++recent_counter;app->local_launch=local_date_now();save_history();
-    ob_save_profile();ob_prepare_launch(app->id);rtl_prepare(app->id);
+    ob_save_profile();rtl_prepare(app->id);
     log_event("direct launch dispatch id=%s flags=00020000",app->id);flush_log();
     /* VitaSDK documents 0x20000 as the non-LiveArea URI launch mode.
        One request only; do not wait or run cleanup after acceptance. */
-    #ifdef ORBIS_VALCOVER
-    /* Cover only when the optional kernel module is loaded and our SceShell
-       worker has successfully registered. Do not hide native app dialogs. */
-    int covered=0;
-    if(strncmp(app->id,"NPXS",4)&&vc_enabled()&&ob_exists(DATA "/cover.ready")){
-        int cr=valCoverShow(5000);covered=cr>=0;
-        log_event("ValCover launch show rc=%08X",(unsigned)cr);flush_log();
-    }
-#endif
     int rc=sceAppMgrLaunchAppByUri(0x20000,exit_launch_uri);
     if(rc>=0){sceKernelExitProcess(0);return;}
-#ifdef ORBIS_VALCOVER
-    if(covered)vc_hide();
-#endif
-    sceIoRemove(OB_LAUNCH);sceIoRemove(RTL_INTENT);
+    sceIoRemove(RTL_INTENT);
     app->recent=old_recent;app->local_launch=old_date;recent_counter=old_counter;save_history();
     log_event("direct launch failed id=%s rc=%08X; restarting launcher",app->id,(unsigned)rc);flush_log();
     /* Resources are already shut down: reopen this SELF, not a second
@@ -2102,7 +2077,7 @@ static void input(unsigned p){
     }
     if(p&SCE_CTRL_CIRCLE){if(zone==HOME)return;if(zone==LIBRARY&&!cat_focus){cat_focus=1;return;}if(zone==LIBRARY)move_zone(library_parent);else if(zone==SAFETY_MENU)move_zone(SETTINGS);else if(zone==SETTINGS_SUB)move_zone(SETTINGS);else if(zone==SOCIAL_PAGE&&settings_social_return){settings_social_return=0;move_zone(SETTINGS);}else if(zone==SETTINGS||zone==POWER_MENU||zone==SOCIAL_PAGE)move_zone(FUNCTIONS);else move_zone(HOME);return;}
     if(zone==SAFETY_MENU)return;
-    if(zone==POWER_MENU){if(p&SCE_CTRL_UP)power_pos=clamp(power_pos-1,2);if(p&SCE_CTRL_DOWN)power_pos=clamp(power_pos+1,2);if(p&SCE_CTRL_CROSS){if(power_pos<2)move_zone(LOGIN);else {if(!ob_installed()||ob_flag(OB_EXIT)){sceIoRemove(OB_RETURN);running=0;}else snprintf(status,sizeof status,"Cannot disable automatic return");}}return;}
+    if(zone==POWER_MENU){if(p&SCE_CTRL_UP)power_pos=clamp(power_pos-1,2);if(p&SCE_CTRL_DOWN)power_pos=clamp(power_pos+1,2);if(p&SCE_CTRL_CROSS){if(power_pos<2)move_zone(LOGIN);else {sceIoRemove(RTL_INTENT);running=0;}}return;}
     if(zone==SOCIAL_PAGE){
         if(social_page==3){
             if(p&SCE_CTRL_UP)social_item=0;
@@ -2130,13 +2105,7 @@ static void input(unsigned p){
             else if(g==3){if(settings_item==0)music_toggle();else if(settings_item==2){sfx_enabled=!sfx_enabled;music_save();}else if(settings_item==4)gfx_step_scale(1);else if(settings_item==5){gfx_toggle_aa();snprintf(status,sizeof status,"Restart VitaOrbis to apply antialiasing");}else {int *v=settings_item==1?&music_volume:&sfx_volume;*v=*v>=100?0:*v+10;music_save();}}
             else if(g==4){language=settings_item;locale_save();}
             else if(g==9){clock_12h=!clock_12h;clock_config(1);}
-            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(settings_item==4)ob_change(1);else if(settings_item==5)ob_change(0);else if(settings_item==6)ob_toggle_ps();
-#ifdef ORBIS_VALCOVER
-            else if(settings_item==7)vc_change();
-            else if(settings_item==8)rtl_install();
-#else
-            else if(settings_item==7)rtl_install();
-#endif
+            else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(settings_item==4)rtl_install();else if(settings_item==5)rtl_uninstall();
             }
         }return;
     }else if(zone==LIBRARY){
@@ -2207,23 +2176,13 @@ int main(void){
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();store_skin_load();battery_assets_load();battery_load_state();
     folder_load();scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT,SCE_TOUCH_SAMPLING_STATE_START);
-    sceIoRemove(OB_EXIT);if(ob_take_return()||rtl_take_return()){battery_home_request=1;home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
+    rtl_cleanup();if(rtl_take_return()){battery_home_request=1;home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
     start_loader();load_effects();avatar_start();social_start();meta_start();trophy_art_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
     unsigned frames=0,slow=0,gfx_frames=0;last_flush=prev;
-    uint64_t next_plugin_check=0;
     while(running){
         uint64_t start=ticks(),elapsed=start-prev;prev=start;
-        if(start>=next_plugin_check){next_plugin_check=start+500000;
-            if(ob_take_return()){
-                if(egg_kind)egg_finish();
-                login_sfx_due=0;battery_home_request=1;
-                folder_mode=0;ref_page=ref_notice=0;if(folder_ime)sceImeDialogAbort();
-                if(zone==VIDEO_VIEW){media_video_pending=-1;movie_close();}
-                home_pos=1;news_build();move_zone(HOME);page_from=HOME;page_age=1.f;home_sync();avatar_resume();log_event("plugin return: direct home profile=%d",profile);
-            }
-        }
         dt=fminf(.05f,fmaxf(.001f,elapsed/1000000.f));
         SceCtrlData pad;memset(&pad,0,sizeof pad);sceCtrlPeekBufferPositive(0,&pad,1);
         unsigned buttons=pad.buttons;

@@ -4,7 +4,10 @@
 static int gfx_scale=100, gfx_msaa=0, gfx_active=0, gfx_trial=0;
 #define GFX_CFG DATA "/graphics.cfg"
 #define GFX_TRIAL DATA "/graphics.pending"
-static float gfx_font_scale(float s){return gfx_scale==100?s:s*(gfx_scale/100.f);}
+static float gfx_factor(void){return gfx_scale/100.f;}
+static float gfx_font_scale(float s){return s*gfx_factor();}
+static float gfx_size(float s){return s*gfx_factor();}
+static float gfx_row(void){return gfx_size(43.f);}
 #define vita2d_pgf_draw_text(f,x,y,c,s,t) vita2d_pgf_draw_text((f),(x),(y),(c),gfx_font_scale(s),(t))
 #define vita2d_pgf_text_width(f,s,t) vita2d_pgf_text_width((f),gfx_font_scale(s),(t))
 #define vita2d_pgf_text_height(f,s,t) vita2d_pgf_text_height((f),gfx_font_scale(s),(t))

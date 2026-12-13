@@ -8,6 +8,8 @@
 #define RTL_CFG RTL_DIR "/config.txt"
 #define RTL_INTENT DATA "/rtl.intent"
 static int rtl_cache=-3;
+#define RTL_OWNED DATA "/rtl.owned"
+#define RTL_REMOVE DATA "/rtl.remove"
 static int rtl_line(const char *s,size_t n,const char *name){
     while(n&&(*s==' '||*s=='\t')){s++;n--;}
     const char *c=memchr(s,'#',n);if(c)n=(size_t)(c-s);
@@ -15,7 +17,6 @@ static int rtl_line(const char *s,size_t n,const char *name){
     return n==strlen(name)&&!memcmp(s,name,n);
 }
 static int rtl_own_old(const char *s,size_t n){
-    if(ob_own_line(s,n))return 1;
     if(rtl_line(s,n,"ur0:tai/VitaOrbisBoot.suprx")||rtl_line(s,n,"ur0:/tai/VitaOrbisBoot.suprx"))return 1;
     return rtl_line(s,n,"ur0:tai/VitaOrbis-ValCover.skprx")||rtl_line(s,n,"ur0:/tai/VitaOrbis-ValCover.skprx");
 }
@@ -66,29 +67,29 @@ static int rtl_copy(const char *src,const char *dst,size_t expected){
     if(!ok&&!existed)sceIoRemove(dst);
     return ok;
 }
-static int rtl_edit(const char *p,const char *old,size_t n){
+static int rtl_edit(const char *p,const char *old,size_t n,int install){
     char *out=malloc(n+256);if(!out)return 0;
     size_t used=0;int user=0,kernel=0,ok=0;
     for(const char *s=old;*s;){
         const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);
-        if(!rtl_own_old(s,l)){
+        if(!rtl_own_old(s,l)&&!rtl_line(s,l,RTL_USER)&&!rtl_line(s,l,RTL_KERNEL)){
             memcpy(out+used,s,l);used+=l;
             const char *line=NULL;
-            if(!user&&rtl_line(s,l,"*main")){line=RTL_USER "\n";user=1;}
-            if(!kernel&&rtl_line(s,l,"*KERNEL")){line=RTL_KERNEL "\n";kernel=1;}
+            if(install&&!user&&rtl_line(s,l,"*main")){line=RTL_USER "\n";user=1;}
+            if(install&&!kernel&&rtl_line(s,l,"*KERNEL")){line=RTL_KERNEL "\n";kernel=1;}
             if(line){if(used&&out[used-1]!='\n')out[used++]='\n';size_t k=strlen(line);memcpy(out+used,line,k);used+=k;}
         }
         s+=l;
     }
     if(used&&out[used-1]!='\n')out[used++]='\n';
-    if(!kernel){const char a[]="*KERNEL\n" RTL_KERNEL "\n";memcpy(out+used,a,sizeof a-1);used+=sizeof a-1;}
-    if(!user){const char a[]="*main\n" RTL_USER "\n";memcpy(out+used,a,sizeof a-1);used+=sizeof a-1;}
-    out[used]=0;if(rtl_scan(out)!=1)goto done;
+    if(install&&!kernel){const char a[]="*KERNEL\n" RTL_KERNEL "\n";memcpy(out+used,a,sizeof a-1);used+=sizeof a-1;}
+    if(install&&!user){const char a[]="*main\n" RTL_USER "\n";memcpy(out+used,a,sizeof a-1);used+=sizeof a-1;}
+    out[used]=0;if(rtl_scan(out)!=(install?1:0))goto done;
     char bak[128],tmp[128],rb[128];snprintf(bak,sizeof bak,"%s.rtl-orbis.bak",p);
     snprintf(tmp,sizeof tmp,"%s.rtl-orbis.tmp",p);snprintf(rb,sizeof rb,"%s.rtl-orbis.rollback",p);
     /* Never overwrite previous recovery files. */
-    if(ob_exists(bak)||ob_exists(tmp)||ob_exists(rb))goto done;
-    if(!ob_write(bak,old,n)||!ob_write(tmp,out,used))goto clean;
+    if(ob_exists(tmp)||ob_exists(rb))goto done;
+    if((!ob_exists(bak)&&!ob_write(bak,old,n))||!ob_write(tmp,out,used))goto clean;
     size_t m=0;char *v=ob_read(tmp,&m,128*1024+256);
     int valid=v&&m==used&&!memcmp(v,out,used);free(v);if(!valid)goto clean;
     if(sceIoRename(p,rb)<0)goto clean;
@@ -99,32 +100,83 @@ clean:
 done:
     free(out);return ok;
 }
+/* Only modify the exact upstream pair and our former owned entries. */
+static int rtl_same(const char *a,const char *b){
+    size_t n=0,m=0;char *x=ob_read(a,&n,65536),*y=ob_read(b,&m,65536);
+    int ok=x&&y&&n==m&&!memcmp(x,y,n);free(x);free(y);return ok;
+}
+static int rtl_exclusive(const char *b){
+    int own=0,bad=0;
+    for(const char *s=b;*s;){const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);
+        const char *q=s;while(q<s+l&&(*q==' '||*q=='\t'))q++;
+        if((size_t)(s+l-q)>=10&&!memcmp(q,"launchers=",10)){
+            if(rtl_line(q,(size_t)(s+l-q),"launchers=ORBS00001"))own++;
+            else if(!rtl_line(q,(size_t)(s+l-q),"launchers="))bad=1;
+        }
+        if((size_t)(s+l-q)>=9&&!memcmp(q,"autoboot=",9)&&!rtl_line(q,(size_t)(s+l-q),"autoboot=")&&!rtl_line(q,(size_t)(s+l-q),"autoboot=ORBS00001"))bad=1;
+        s+=l;
+    }return !bad&&own<=1;
+}
+static int rtl_reboot(void){
+    rtl_cache=-3;flush_log();int rc=scePowerRequestColdReset();if(rc>=0)running=0;return rc;
+}
 static void rtl_install(void){
-    rtl_cache=-3;
-    if(rtl_state()==1){snprintf(status,sizeof status,"Use Return to Launcher app to manage plugin");return;}
-    if(rtl_state()!=0){snprintf(status,sizeof status,"Disable conflicting launcher plugins first");return;}
-    if(ob_exists(RTL_CFG)){snprintf(status,sizeof status,"Existing RTL settings: use official companion app");return;}
-    const char *p=ob_config();size_t n=0;char *old=p?ob_read(p,&n,128*1024):NULL;
-    if(!old||memchr(old,0,n)||rtl_scan(old)!=0){free(old);return;}
-    int autoboot=ob_installed();
+    rtl_cache=-3;int state=rtl_state();
+    if(state<0){snprintf(status,sizeof status,"Disable conflicting launcher plugins first");return;}
+    const char *p=ob_config();size_t n=0,cn=0;char *old=p?ob_read(p,&n,128*1024):NULL;
+    char *prior=ob_read(RTL_CFG,&cn,16384);
+    if(!old||memchr(old,0,n)||(prior&&!rtl_exclusive(prior))||(ob_exists(RTL_CFG)&&!prior)){
+        free(old);free(prior);snprintf(status,sizeof status,"Shared RTL settings - use official companion");return;
+    }
     if(!rtl_copy("app0:/plugins/return-to-launcher.suprx",RTL_USER,33630)||
        !rtl_copy("app0:/plugins/return-to-launcher-hide-livearea.skprx",RTL_KERNEL,29131)){
-        free(old);snprintf(status,sizeof status,"RTL files missing or conflict");return;
+        free(old);free(prior);snprintf(status,sizeof status,"RTL files missing or conflict");return;
     }
+    int autoboot=prior&&strstr(prior,"autoboot=ORBS00001")!=NULL;
+    for(const char *s=old;*s;){const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);
+        if(rtl_line(s,l,"ur0:tai/VitaOrbisBoot.suprx")||rtl_line(s,l,"ur0:/tai/VitaOrbisBoot.suprx"))autoboot=1;s+=l;}
     sceIoMkdir(RTL_DIR,0777);
     char cfg[256];int len=snprintf(cfg,sizeof cfg,
         "enabled=1\nlaunchers=ORBS00001\nautoboot=%s\nskip_button=UP\ninput_cancels=0\nreturn_delay_ms=0\nhide_livearea=1\nps_menu=1\nlockscreen=system\n",autoboot?"ORBS00001":"");
-    if(len<=0||len>=(int)sizeof cfg||!ob_write(RTL_CFG,cfg,(size_t)len)){
-        sceIoRemove(RTL_CFG);free(old);snprintf(status,sizeof status,"RTL settings write failed");return;
+    if(prior&&!ob_exists(RTL_CFG ".orbis.bak")&&!ob_write(RTL_CFG ".orbis.bak",prior,cn)){free(old);free(prior);return;}
+    if(len<=0||len>=(int)sizeof cfg||!ob_write(RTL_CFG,cfg,(size_t)len)||!rtl_edit(p,old,n,1)){
+        if(prior)ob_write(RTL_CFG,prior,cn);else sceIoRemove(RTL_CFG);
+        free(old);free(prior);snprintf(status,sizeof status,"RTL config failed; backup retained");return;
     }
-    /* Do not activate the new plugins until their config exists. */
-    if(!rtl_edit(p,old,n)){sceIoRemove(RTL_CFG);free(old);snprintf(status,sizeof status,"taiHEN edit failed; backup retained");return;}
-    free(old);rtl_cache=-3;ob_cached=-1;
-    ob_flag(OB_DISABLED);sceIoRemove(OB_LAUNCH);sceIoRemove(OB_RETURN);
-    sceIoRemove(DATA "/cover.enable");sceIoRemove(DATA "/cover.ready");
-    log_event("RTL 1.2.0 installed; old VitaOrbis redirect/cover entries removed; reboot required");flush_log();
-    snprintf(status,sizeof status,"Return to Launcher installed - restart required");
-    int rc=scePowerRequestColdReset();if(rc>=0)running=0;
+    free(old);free(prior);ob_flag(RTL_OWNED);
+    ob_flag(DATA "/boot.disabled");sceIoRemove(DATA "/boot.launch");sceIoRemove(DATA "/boot.return");
+    sceIoRemove(DATA "/cover.enable");sceIoRemove(DATA "/cover.ready");sceIoRemove(RTL_REMOVE);
+    /* Old binaries may still be mapped: only deactivate now, clean after reboot. */
+    ob_flag(DATA "/rtl.legacy.cleanup");
+    log_event("RTL 1.2.0 registered ORBS00001; reboot required");snprintf(status,sizeof status,"Return to Launcher installed - restart required");rtl_reboot();
+}
+static void rtl_uninstall(void){
+    rtl_cache=-3;size_t n=0,cn=0;const char *p=ob_config();
+    char *old=p?ob_read(p,&n,128*1024):NULL,*cfg=ob_read(RTL_CFG,&cn,16384);
+    if(rtl_state()!=1||!old||!cfg||!rtl_exclusive(cfg)||
+       !rtl_same("app0:/plugins/return-to-launcher.suprx",RTL_USER)||
+       !rtl_same("app0:/plugins/return-to-launcher-hide-livearea.skprx",RTL_KERNEL)){
+        free(old);free(cfg);snprintf(status,sizeof status,"Shared or missing RTL - use official companion");return;}
+    if(!ob_flag(RTL_REMOVE)||!rtl_edit(p,old,n,0)){
+        sceIoRemove(RTL_REMOVE);free(old);free(cfg);snprintf(status,sizeof status,"RTL removal failed");return;}
+    free(old);free(cfg);sceIoRemove(RTL_INTENT);
+    log_event("RTL uninstalled from taiHEN; reboot required");snprintf(status,sizeof status,"Return to Launcher removed - restart required");rtl_reboot();
+}
+static void rtl_cleanup(void){
+    /* This runs on a subsequent startup, after taiHEN entries were removed.
+       Keep binaries if a different installation or a failed edit is detected. */
+    int state=rtl_state();
+    if(ob_exists(DATA "/rtl.legacy.cleanup")&&state==1){
+        /* Do not delete potentially still mapped files; inactive entries are enough. */
+        sceIoRemove(DATA "/rtl.legacy.cleanup");
+    }
+    if(ob_exists(RTL_REMOVE)&&state==0){
+        /* Retain dormant binaries for safe reinstall; no modules are registered. */
+        sceIoRemove(RTL_REMOVE);sceIoRemove(RTL_OWNED);
+        /* Keep settings backup, remove exclusive config to allow reinstall. */
+        size_t n=0;char *b=ob_read(RTL_CFG,&n,16384);
+        if(b&&rtl_exclusive(b))sceIoRemove(RTL_CFG);free(b);
+    }
 }
 static void rtl_prepare(const char *id){
     if(rtl_state()==1&&strncmp(id,"NPXS",4))ob_flag(RTL_INTENT);

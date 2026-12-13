@@ -4,7 +4,9 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
-{"Text DPI","DPI do texto","DPI del texto","DPI du texte","DPI del testo","Text-DPI"},
+{"Interface scale (DPI)","Escala da interface (DPI)","Escala de interfaz (DPI)","Échelle interface (DPI)","Scala interfaccia (DPI)","Oberflächenskalierung (DPI)"},
+{"Install / repair Return to Launcher","Instalar / reparar Return to Launcher","Instalar / reparar Return to Launcher","Installer / réparer Return to Launcher","Installa / ripara Return to Launcher","Return to Launcher installieren / reparieren"},
+{"Uninstall Return to Launcher","Desinstalar Return to Launcher","Desinstalar Return to Launcher","Désinstaller Return to Launcher","Disinstalla Return to Launcher","Return to Launcher deinstallieren"},
 {"Antialiasing (restart)","Antialiasing (reiniciar)","Antialiasing (reiniciar)","Anticrénelage (redémarrer)","Antialiasing (riavvio)","Kantenglättung (Neustart)"},
 {"MSAA 2x","MSAA 2x","MSAA 2x","MSAA 2x","MSAA 2x","MSAA 2x"},
 {"Install","Instalar","Instalar","Installer","Installa","Installieren"},
