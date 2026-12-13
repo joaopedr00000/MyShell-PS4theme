@@ -12,7 +12,7 @@ add_executable(orbis src/main.c src/local_mp4.c)
 target_compile_options(orbis PRIVATE -O2 -Wall -Wextra)
 # Reserve space for SCE metadata at the end of the text segment.
 target_link_options(orbis PRIVATE -Wl,--defsym=__sce_headroom=0x4000)
-target_link_libraries(orbis vita2d freetype png jpeg z m
+target_link_libraries(orbis curl ssl crypto minizip zstd pthread SceNetCtl_stub ScePromoterUtil_stub vita2d freetype png jpeg z m
   SceDisplay_stub SceGxm_stub SceSysmodule_stub SceCtrl_stub
   ScePgf_stub ScePvf_stub SceCommonDialog_stub SceIme_stub SceIofilemgr_stub
   SceAppMgr_stub SceTouch_stub ScePower_stub SceRtc_stub

@@ -28,6 +28,7 @@ with zipfile.ZipFile(base) as z, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLAT
         o.writestr(info, overlay.pop(info.filename, z.read(info.filename)))
     for name, data in overlay.items():
         o.writestr(name, data)
+    o.writestr("metadata/store-ca.pem", (plugins / "store-ca.pem").read_bytes())
     o.writestr("plugins/ReturnToLauncher-LICENSE.txt", (plugins / "LICENSE").read_bytes())
 with zipfile.ZipFile(base) as z, zipfile.ZipFile(output) as o:
     assert o.testzip() is None

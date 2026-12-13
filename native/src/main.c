@@ -2243,7 +2243,7 @@ int main(void){
         if(!running)break;
         battery_poll(start);
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
-        avatar_poll();social_poll();meta_poll();trophy_art_poll();gallery_poll();offline_poll();egg_tick();update_layout();prepare_art();
+        avatar_poll();social_poll();meta_poll();trophy_art_poll();gallery_poll();offline_poll();store_remote_poll();store_remote_refresh();egg_tick();update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt;
         vita2d_start_drawing();vita2d_clear_screen();
         int store_scene=zone==SYSTEM_PAGE&&system_page==SYS_STORE;

@@ -49,7 +49,7 @@ static void offline_poll(void){
     }
 }
 #include "store_local.h"
-static void offline_shutdown(void){camera_close();store_skin_free();}
+static void offline_shutdown(void){sr_shutdown();camera_close();store_skin_free();}
 static void offline_enter(int k){if(k==SYS_STORE)store_reset();else if(k==SYS_BROWSER)browser_reset();else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 /* Restore the exact procedural background used by the original Store.
  * It is drawn once inside the isolated Store scene, never from a screenshot.
@@ -114,7 +114,7 @@ static void offline_draw(void){
         else if(store_view==SV_PAYMENT){page_title("Payment Methods");centered(480,240,.9f,WHITE,"Add or edit payment methods.");}
         ui_alpha=1.f;
         if(store_view==SV_BROWSE||store_view==SV_SEARCH||store_view==SV_CATALOG)store_header();
-        if(store_view!=SV_PRODUCT)store_footer(0);vita2d_disable_clipping();ui_alpha=a;ui_y=sy;return;
+        if(store_view!=SV_PRODUCT)store_footer(0);if(!sr_catalog_ready&&sr_busy())ui_fit_text(515,55,.65f,400,LIGHT,"Loading homebrew catalog...");else if(sr_catalog_error)ui_fit_text(515,55,.65f,400,LIGHT,"Catalog offline - installed titles only");vita2d_disable_clipping();ui_alpha=a;ui_y=sy;return;
     }
     if(system_page==SYS_BROWSER){browser_draw();return;}
     box(0,0,960,544,C(0,0,0,255));if(cam_tex)fit_art(cam_tex,0,0,960,544,1);

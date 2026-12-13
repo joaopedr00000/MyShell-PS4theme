@@ -25,6 +25,7 @@ jobs:
             curl --fail --location --retry 2 "https://github.com/jimbob4000/Vita-Return-to-Launcher/releases/download/v1.2.0/$file" -o "/tmp/rtl/$file"
           done
           curl --fail --location --retry 2 "https://raw.githubusercontent.com/jimbob4000/Vita-Return-to-Launcher/v1.2.0/LICENSE" -o /tmp/rtl/LICENSE
+          cp /etc/ssl/certs/ca-certificates.crt /tmp/rtl/store-ca.pem
           python3 native/tools/pack_rtl.py /tmp/rtl/base.vpk build /tmp/rtl build/VitaOrbis-RTL-Graphics-test.vpk
       - uses: actions/upload-artifact@v4
         with:
