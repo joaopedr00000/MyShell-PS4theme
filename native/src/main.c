@@ -64,7 +64,7 @@ extern const char *sqlite3_errmsg(sqlite3 *);
 #include "graphics_options.h"
 #include "i18n.h"
 
-typedef struct { char id[10], name[128], category[12], content_id[64]; int kind, favorite, homebrew, override; unsigned recent; uint64_t launched,installed,local_launch; } App;
+typedef struct { char id[10], name[128], category[12], content_id[64]; int kind, favorite, homebrew, override, tv_video; unsigned recent; uint64_t launched,installed,local_launch; } App;
 enum { ALL, GAMES, APPLICATIONS, HOMEBREW, RECENT, FAVORITES, FOLDERS, CAT_COUNT };
 static const char *cats[]={"All","Games","Applications","Homebrew","Recent","Favorites","Folders"};
 static int cat=ALL, lib_pos, lib_count, lib_items[MAX_APPS], cat_focus=1;
@@ -448,9 +448,10 @@ static uint64_t date_key(const char *v){
     return (((((uint64_t)y*100+m)*100+d)*100+h)*100+mi)*100+se;
 }
 static uint64_t local_date_now(void){time_t t=time(NULL);struct tm *u=gmtime(&t);char buf[32];if(!u||!strftime(buf,sizeof buf,"%Y-%m-%d %H:%M:%S",u))return 0;return date_key(buf);}
-static uint64_t last_used(const App *a){return a->launched>a->local_launch?a->launched:a->local_launch;}
+static uint64_t last_used(const App *a){return a->tv_video?0:(a->launched>a->local_launch?a->launched:a->local_launch);}
 static int name_order(const App *a,const App *b){int v=strcasecmp(a->name,b->name);return v?v:strcmp(a->id,b->id);}
 static int recent_order(const App *a,const App *b){
+    if(a->tv_video!=b->tv_video)return a->tv_video?1:-1;
     uint64_t x=last_used(a),y=last_used(b);
     if(x!=y)return x>y?-1:1;
     if(a->recent!=b->recent)return a->recent>b->recent?-1:1;
@@ -458,9 +459,11 @@ static int recent_order(const App *a,const App *b){
     return name_order(a,b);
 }
 static void home_rebuild(void){
-    int keep=selected;folder_reindex();tv_rebuild();home_count=count;
-    for(int i=0;i<count;i++)home_items[i]=i;
-    for(int i=1;i<count;i++){
+    int keep=selected;folder_reindex();tv_rebuild();home_count=0;
+    /* Collection members are reachable inside TV & Video, not duplicated
+       in the recent Home row (regardless of saved or system history). */
+    for(int i=0;i<count;i++)if(!apps[i].tv_video)home_items[home_count++]=i;
+    for(int i=1;i<home_count;i++){
         int v=home_items[i],j=i;
         while(j>0&&recent_order(&apps[v],&apps[home_items[j-1]])<0){home_items[j]=home_items[j-1];j--;}
         home_items[j]=v;
@@ -477,6 +480,7 @@ static void home_rebuild(void){
     home_items[home_count++]=count+SYS_MEDIA;home_items[home_count++]=count+SYS_PLAYROOM;
     home_items[home_count++]=count+SYS_TV;home_items[home_count++]=count+SYS_NOW;
     home_pos=1;for(int i=0;i<home_count;i++)if(home_items[i]==keep){home_pos=i;break;}
+    if(keep>=0&&keep<count&&apps[keep].tv_video){for(int i=0;i<home_count;i++)if(home_items[i]==count+SYS_TV){home_pos=i;break;}}
     if(keep==count&&count>0)home_pos=home_count;
     selected=home_pos<home_count?home_items[home_pos]:count;
     scroll=0;memset(tile_scale,0,sizeof tile_scale);memset(tile_x,0,sizeof tile_x);memset(tile_size,0,sizeof tile_size);
@@ -594,7 +598,7 @@ static void scan(void){
     log_event("scan complete count=%d",count);
 }
 static int matches(int i){
-    return cat==ALL||(cat==RECENT&&(apps[i].recent||last_used(&apps[i])))||(cat==FAVORITES&&apps[i].favorite)||(cat==HOMEBREW?apps[i].homebrew:apps[i].kind==cat);
+    return cat==ALL||(cat==RECENT&&!apps[i].tv_video&&(apps[i].recent||last_used(&apps[i])))||(cat==FAVORITES&&apps[i].favorite)||(cat==HOMEBREW?apps[i].homebrew:apps[i].kind==cat);
 }
 static void rebuild_library(void){
     lib_count=0;
@@ -926,7 +930,7 @@ static void update_layout(void){
     function_mix+=((zone==FUNCTIONS?1.f:0.f)-function_mix)*k;
     if(fabsf(function_mix-(zone==FUNCTIONS?1.f:0.f))<.002f)function_mix=zone==FUNCTIONS?1.f:0.f;
     float target_y=zone==FUNCTIONS?459:zone==DETAILS&&selected==count+SYS_NEWS?-95:zone==DETAILS?77:104;
-    if(zone==HOME&&home_collection(selected)!=-1)target_y-=32*smooth01(folder_expand);
+    if(zone==HOME&&home_collection(selected)!=-1)target_y=78.f-24.f*smooth01(folder_expand);
     float fy=zone==FUNCTIONS?368:55;
     content_y+=(target_y-content_y)*k;function_y+=(fy-function_y)*k;
     for(int i=0;i<11;i++)function_scale[i]+=((i==function?1.f:0.f)-function_scale[i])*k;
@@ -1670,13 +1674,14 @@ static void home_draw(void){
         tile(i<home_count?home_items[i]:count,x,content_y,size,i==home_pos&&zone!=FUNCTIONS&&!folder_inline());
     }
     vita2d_disable_clipping();ui_alpha=a;
-    if(zone!=FUNCTIONS){
+    /* Collections own their title strip; never draw the normal Home title
+       over a child tile or over its Start button. */
+    if(zone!=FUNCTIONS&&!(zone==HOME&&home_collection(selected)!=-1)){
         const char *name=item_name(selected);
         float sx=72+tile_x[home_pos]-scroll+tile_size[home_pos]+12;
         float sy=content_y+tile_size[home_pos]+tile_size[home_pos]*.18f;
         float scale=1.12f,avail=950-fmaxf(72,sx);
         if(avail<120){sx=72;sy=content_y+tile_size[home_pos]+gfx_size(52);avail=870;}
-        if(zone==HOME&&home_collection(selected)!=-1){sx=fmaxf(72,sx);sy=fminf(sy,folder_child_y()-12);if(avail<120){sx=72;avail=870;}}
         float measured=vita2d_pgf_text_width(font,scale,tr(name));if(measured>avail&&measured>0)scale=fmaxf(.63f,scale*avail/measured);
         ui_alpha=a*smooth01(focus_age/.16f)*(1.f-function_mix)*(1.f-option_mix);
         vita2d_set_clip_rectangle(0,64,960,544);vita2d_enable_clipping();
@@ -1806,7 +1811,7 @@ static void news_build(void){
         int j=install_count;while(j>0&&apps[i].installed>apps[install_items[j-1]].installed)j--;
         if(j<8){if(install_count<8)install_count++;for(int k=install_count-1;k>j;k--)install_items[k]=install_items[k-1];install_items[j]=i;}
     }
-    news_count=0;for(int i=0;i<count;i++)if(last_used(&apps[i])||apps[i].recent){
+    news_count=0;for(int i=0;i<count;i++)if(!apps[i].tv_video&&(last_used(&apps[i])||apps[i].recent)){
         int j=news_count;while(j>0&&recent_order(&apps[i],&apps[news_items[j-1]])<0)j--;
         if(j>=8)continue;if(news_count<8)news_count++;
         for(int k=news_count-1;k>j;k--)news_items[k]=news_items[k-1];news_items[j]=i;
@@ -2039,7 +2044,8 @@ static void launch_at_exit(void){
     App *app=&apps[exit_launch];
     unsigned old_recent=app->recent,old_counter=recent_counter;
     uint64_t old_date=app->local_launch;
-    app->recent=++recent_counter;app->local_launch=local_date_now();save_history();
+    if(!app->tv_video){app->recent=++recent_counter;app->local_launch=local_date_now();save_history();}
+    else log_event("TV & Video launch excluded from recent history id=%s",app->id);
     ob_save_profile();rtl_prepare(app->id);
     log_event("direct launch dispatch id=%s flags=00020000",app->id);flush_log();
     /* VitaSDK documents 0x20000 as the non-LiveArea URI launch mode.
@@ -2047,7 +2053,7 @@ static void launch_at_exit(void){
     int rc=sceAppMgrLaunchAppByUri(0x20000,exit_launch_uri);
     if(rc>=0){sceKernelExitProcess(0);return;}
     sceIoRemove(RTL_INTENT);
-    app->recent=old_recent;app->local_launch=old_date;recent_counter=old_counter;save_history();
+    if(!app->tv_video){app->recent=old_recent;app->local_launch=old_date;recent_counter=old_counter;save_history();}
     log_event("direct launch failed id=%s rc=%08X; restarting launcher",app->id,(unsigned)rc);flush_log();
     /* Resources are already shut down: reopen this SELF, not a second
        target launch that might trigger a confirmation or stale handoff. */

@@ -17,7 +17,10 @@ static int tv_match(const App *a){
     return 0;
 }
 static void tv_rebuild(void){
-    tv_count=0;for(int i=0;i<count;i++)if(tv_match(&apps[i]))tv_items[tv_count++]=i;
+    tv_count=0;for(int i=0;i<count;i++){
+        apps[i].tv_video=tv_match(&apps[i]);
+        if(apps[i].tv_video){tv_items[tv_count++]=i;apps[i].recent=0;apps[i].local_launch=0;}
+    }
     for(int i=1;i<tv_count;i++){int v=tv_items[i],j=i;while(j>0&&name_order(&apps[v],&apps[tv_items[j-1]])<0){tv_items[j]=tv_items[j-1];j--;}tv_items[j]=v;}
     log_event("TV & Video installed count=%d",tv_count);
 }
@@ -105,21 +108,37 @@ static void folder_home_tick(void){
     }
     folder_slide+=((folder_inline()?target:0)-folder_slide)*(1-expf(-16.f*dt));
 }
-static float folder_child_y(void){return fminf(286.f,content_y+tile_size[home_pos]+tile_size[home_pos]*.22f+26);}
-static float folder_child_size(int k){return fminf(gfx_size(101+40*folder_child_scale[k]),(468.f-folder_child_y())/1.22f);}
+/* Use the actual animated parent bounds, never clamp the child origin
+ * upward into the parent. If a transition leaves too little space,
+ * temporarily hide the child row rather than overlap it. */
+#include "collection_layout.h"
+static float folder_child_y(void){
+    float bottom=content_y+tile_size[home_pos]*1.22f;
+    for(int i=0;i<=home_count;i++){
+        float x=72+tile_x[i]-scroll;
+        if(x+tile_size[i]>=0&&x<=960)bottom=fmaxf(bottom,content_y+tile_size[i]);
+    }
+    return collection_row_y(bottom);
+}
+static float folder_child_size(int k){return collection_tile_size(folder_child_y(),gfx_size(101+40*folder_child_scale[k]));}
 static void folder_home_draw(void){
     int f=home_collection(selected);if(f==-1)return;
     int n=folder_members(f);float a=ui_alpha,y=folder_child_y(),x=72-folder_slide;
-    ui_alpha=a*smooth01(focus_age/.16f);
-    vita2d_set_clip_rectangle(0,(int)fmaxf(64,y-3),960,474);vita2d_enable_clipping();
+    ui_alpha=a*smooth01(focus_age/.16f)*(1.f-function_mix)*(1.f-option_mix);
+    if(y>=COLLECTION_BOTTOM-48.f){ui_alpha=a;return;}
+    vita2d_set_clip_rectangle(0,(int)fmaxf(64,y-3),960,(int)COLLECTION_BOTTOM+3);vita2d_enable_clipping();
     for(int k=0;k<n;k++){
         int ix=folder_nth(f,k);float size=folder_child_size(k);
         if(ix>=0&&x+size>=0&&x<960)tile(ix,x,y,size,folder_inline()&&k==folder_cursor);
         x+=size+gfx_size(6);
     }
     if(f==TV_COLLECTION&&!n)text(72,y+33,.82f,LIGHT,"No streaming applications installed");
+    vita2d_disable_clipping();
+    const char *label=f==TV_COLLECTION?"TV & Video":folders[f].name;
+    if(folder_inline()&&n>0){int ix=folder_nth(f,folder_cursor);if(ix>=0)label=apps[ix].name;}
+    vita2d_set_clip_rectangle(0,479,960,529);vita2d_enable_clipping();
+    box(0,479,960,49,C(5,26,76,90));native_fit(72,511,816,.86f,WHITE,label);
     vita2d_disable_clipping();ui_alpha=a;
-    if(folder_inline()&&n>0){int ix=folder_nth(f,folder_cursor);if(ix>=0){box(0,479,960,49,C(5,26,76,90));native_fit(72,511,816,.86f,WHITE,apps[ix].name);}}
 }
 static void folder_draw(void){
     if(!folder_mode||folder_inline())return;box(0,0,960,544,C(3,24,79,250));
@@ -127,7 +146,7 @@ static void folder_draw(void){
     if(folder_mode==1){page_title("Add to Folder");for(int i=0;i<=folder_n&&i<folder_cursor+9;i++){int top=folder_cursor>7?folder_cursor-7:0;if(i<top)continue;float y=91+(i-top)*43;if(i==folder_cursor)outline(144,y,670,40);text(160,y+26,.90f,WHITE,i==0?"Create New":folders[i-1].name);}return;}
     if(folder_mode==4||folder_mode==5){page_title(folders[folder_current].name);const char *r[]={"Edit Folder","Delete Folder","Cancel"};if(folder_mode==5){text(144,132,.9f,WHITE,"Delete Folder?");text(144,171,.78f,LIGHT,"Games and applications will not be deleted.");}for(int i=0;i<(folder_mode==5?2:3);i++){float y=(folder_mode==5?215:100)+i*48;if(i==folder_cursor)outline(144,y,670,42);text(160,y+28,.9f,WHITE,folder_mode==5?(i?"Cancel":"Delete Folder"):r[i]);}return;}
     int editing=folder_mode==2,total=editing?count:folder_members(folder_current);
-    page_title(editing?"Select Content":folders[folder_current].name);settings_ref_footer();
+    page_title(editing?"Select Content":folder_current==TV_COLLECTION?"TV & Video":folders[folder_current].name);settings_ref_footer();
     if(editing){
         int n=0;for(int i=0;i<count;i++)if(folder_draft[i]){if(n<9){vita2d_texture *tx=icon_for(i);if(tx)fit_art(tx,72+n*30,83,26,26,1);}n++;}
         char buf[16];snprintf(buf,sizeof buf,"%d",n);text(46,104,.72f,LIGHT,buf);
@@ -173,7 +192,7 @@ static void folder_input(unsigned p){
 static void folder_touch(float x,float y){
     if(folder_mode==6){if(x>=327&&y>=84&&y<=115)folder_cursor=0;else if(x>=327&&x<=547&&y>=172&&y<=205)folder_cursor=1;else if(y>=410&&y<=448&&x>=327&&x<=743)folder_cursor=x<523?2:3;else return;folder_input(SCE_CTRL_CROSS);return;}
     if(folder_mode==2){if(x>=711&&x<=895){if(y>=151&&y<=188)folder_cursor=-1;else if(y>=199&&y<=236)folder_cursor=-2;else if(y>=423&&y<=460)folder_cursor=-3;else return;folder_input(SCE_CTRL_CROSS);return;}int start=folder_cursor>=14?((folder_cursor/7)-1)*7:0;if(x>=74&&x<690&&y>=136&&y<463){int k=start+(int)((y-136)/104)*7+(int)((x-74)/88);if(k>=0&&k<count){folder_cursor=k;folder_input(SCE_CTRL_CROSS);}}return;}
-    if(folder_inline()){float xx=72-folder_slide,yy=folder_child_y();int n=folder_members(folder_current);for(int k=0;k<n;k++){float sz=folder_child_size(k);if(x>=xx&&x<xx+sz&&y>=yy&&y<yy+sz){int same=k==folder_cursor;folder_cursor=k;if(same)folder_input(SCE_CTRL_CROSS);return;}xx+=sz+gfx_size(6);}if(y<yy)folder_input(SCE_CTRL_UP);return;}
+    if(folder_inline()){float xx=72-folder_slide,yy=folder_child_y();if(yy>=COLLECTION_BOTTOM-48.f)return;int n=folder_members(folder_current);for(int k=0;k<n;k++){float sz=folder_child_size(k);if(x>=xx&&x<xx+sz&&y>=yy&&y<yy+sz){int same=k==folder_cursor;folder_cursor=k;if(same)folder_input(SCE_CTRL_CROSS);return;}xx+=sz+gfx_size(6);}if(y<yy)folder_input(SCE_CTRL_UP);return;}
     if(folder_mode==1){int top=folder_cursor>7?folder_cursor-7:0;int i=top+(int)((y-91)/43);if(x>=144&&x<814&&y>=91&&i<=folder_n){folder_cursor=i;folder_input(SCE_CTRL_CROSS);}return;}
     if(folder_mode==4||folder_mode==5){int base=folder_mode==5?215:100,i=(int)((y-base)/48);if(x>=144&&x<814&&y>=base&&i<(folder_mode==5?2:3)){folder_cursor=i;folder_input(SCE_CTRL_CROSS);}return;}
     int edit=folder_mode==2,total=edit?count:folder_members(folder_current);

@@ -11,6 +11,10 @@ jobs:
     container: vitasdk/vitasdk:2026.08
     steps:
       - uses: actions/checkout@v4
+      - name: Test collection geometry (100-110 percent DPI)
+        run: |
+          cc -std=c99 -O2 native/tests/collection_layout_test.c -o /tmp/collection-layout-test
+          /tmp/collection-layout-test
       - name: Compile RTL-only experiment
         run: |
           cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
