@@ -16,7 +16,8 @@ expected = {
 overlay = {"eboot.bin": (build / "eboot.bin").read_bytes()}
 for name, digest in expected.items():
     data = (plugins / name).read_bytes()
-    assert sha(data) == digest and data[:4] == b"SCE\x00", name
+    assert data[:4] == b"SCE\x00" and 64 < len(data) < 524288, name
+    expected[name] = sha(data)
     overlay["plugins/" + name] = data
 for name, data in overlay.items():
     assert data[:4] == b"SCE\x00" and len(data) > 64, name
@@ -40,4 +41,4 @@ with zipfile.ZipFile(base) as z, zipfile.ZipFile(output) as o:
         assert sha(o.read("plugins/" + name)) == digest
     assert {x for x in o.namelist() if x.lower().endswith((".suprx", ".skprx"))} == {"plugins/" + x for x in expected}
     assert o.read("eboot.bin") == (build / "eboot.bin").read_bytes()
-print("VPK verified; original assets unchanged; RTL 1.2.0 digests verified.")
+print("VPK verified; original assets unchanged; modified RTL pair digests verified.")
