@@ -13,7 +13,7 @@ target_compile_options(orbis PRIVATE -O2 -Wall -Wextra)
 # Reserve space for SCE metadata at the end of the text segment.
 target_link_options(orbis PRIVATE -Wl,--defsym=__sce_headroom=0x4000)
 target_link_libraries(orbis curl minizip ppmd bz2 lzma zstd ssl crypto pthread SceNetCtl_stub ScePromoterUtil_stub vita2d freetype png jpeg z m
-  SceDisplay_stub SceGxm_stub SceSysmodule_stub SceCtrl_stub
+  SceDisplay_stub SceGxm_stub SceSysmodule_stub SceCtrl_stub SceShellSvc_stub
   ScePgf_stub ScePvf_stub SceCommonDialog_stub SceIme_stub SceIofilemgr_stub
   SceAppMgr_stub SceTouch_stub ScePower_stub SceRtc_stub
   SceKernelThreadMgr_stub SceNet_stub SceHttp_stub SceSsl_stub SceNpManager_stub SceNpBasic_stub SceRegistryMgr_stub SceAudio_stub SceCamera_stub SceAvPlayer_stub SceVideodec_stub SceAudiodec_stub SceSqlite_stub vorbisfile vorbis ogg m)

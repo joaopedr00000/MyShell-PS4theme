@@ -6,6 +6,7 @@
 #include <psp2/appmgr.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/kernel/cpu.h>
+#include <psp2/shellutil.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/power.h>
 #include <psp2/rtc.h>
@@ -1694,6 +1695,22 @@ static void home_draw(void){
 }
 #include "rtl_io.h"
 #include "rtl_manager.h"
+/* Lock only short PS-to-LiveArea action, not power or quick-menu lock bits.
+ * Release before dispatch or explicit Exit. No plugin change or kernel hook. */
+static int launcher_ps_locked;
+static void launcher_ps_lock(void){
+    if(launcher_ps_locked)return;
+    int rc=sceShellUtilLock(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN_2);
+    launcher_ps_locked=rc>=0;
+    log_event("launcher PS lock rc=%08X active=%d",(unsigned)rc,launcher_ps_locked);flush_log();
+}
+static void launcher_ps_unlock(void){
+    if(!launcher_ps_locked)return;
+    int rc=sceShellUtilUnlock(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN_2);
+    log_event("launcher PS unlock rc=%08X",(unsigned)rc);flush_log();
+    launcher_ps_locked=0;
+}
+
 static const char *settings_groups[]={"Health and safety","Network","Themes","Sound and Screen","Language","System",NULL,NULL,NULL,"Date and Time"};
 /* Keep settings_group indices unchanged; presentation order is independent. */
 /* Only settings with a working local action or real read-only data remain. */
@@ -2198,6 +2215,7 @@ int main(void){
     folder_load();scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT,SCE_TOUCH_SAMPLING_STATE_START);
     rtl_cleanup();int returning=rtl_take_return(),autohome=!returning&&rtl_autoboot_home();
     if(returning||autohome){home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;focus_age=1.f;theme_mix=1.f;welcome_age=INTRO_END;login_sfx_due=0;home_sync();log_event("RTL %s: direct home, profile=%d",returning?"return":"autoboot configured",profile);flush_log();}
+    launcher_ps_lock();
     start_loader();load_effects();avatar_start();social_start();meta_start();trophy_art_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;uint64_t repeat_at=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
@@ -2329,6 +2347,6 @@ int main(void){
     egg_finish();offline_shutdown();gallery_shutdown();music_shutdown();free_effects();stop_loader();trophy_art_shutdown();social_shutdown();meta_shutdown();avatar_shutdown();
     gfx_confirm();log_event("normal exit");flush_log();
     clear_icons();battery_assets_free();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();
-    launch_at_exit();
+    launcher_ps_unlock();launch_at_exit();
     if(log_file){fclose(log_file);log_file=NULL;}return 0;
 }
