@@ -129,6 +129,7 @@ static float store_rail_y(int j){
 static int store_supported(int k){return k==ST_FEATURED||k==ST_HOT||k==ST_TRENDING||k==ST_POPULAR||k==ST_PERSONAL||k==ST_GAMES||k==ST_APPS;}
 static int store_has(int ix){for(int j=0;j<store_cart_count;j++)if(store_cart[j]==ix)return 1;return 0;}
 static void store_change(int v){store_view=v;store_transition=ticks();store_popup=0;}
+static int store_cmp_remote(const void *aa,const void *bb){int a=*(const int*)aa,b=*(const int*)bb;const App *x=sr_app(a),*y=sr_app(b);if(store_sort==2&&x->recent!=y->recent)return x->recent>y->recent?-1:1;int cmp=name_order(x,y);return store_sort==1?-cmp:cmp;}
 static void store_rebuild(void){
     store_count=0;system_pos=store_gridtop=0;
     if(store_filter<store_top)store_top=store_filter;
@@ -138,7 +139,7 @@ static void store_rebuild(void){
     int games=0,homebrew=0,apps_n=0;
     for(int j=0;j<count;j++){if(apps[j].kind==GAMES)games++;else if(apps[j].kind==HOMEBREW)homebrew++;else if(apps[j].kind==APPLICATIONS)apps_n++;}
     int fallback=games==0;
-    for(int idx=0;idx<count+(sr_catalog_ready?sr_count:0)&&store_count<MAX_APPS;idx++){
+    for(int idx=0;idx<count+(sr_catalog_ready?sr_count:0)&&store_count<MAX_APPS+SR_MAX;idx++){
         int j=idx<count?idx:SR_BASE+idx-count;
         if(!sr_remote(j)&&sr_catalog_ready&&apps[j].homebrew){int dup=0;for(int k=0;k<sr_count;k++)if(!strcmp(apps[j].id,sr_entries[k].app.id)){dup=1;break;}if(dup)continue;}
         if(store_view==SV_SEARCH){
@@ -147,14 +148,7 @@ static void store_rebuild(void){
         }else if(!store_candidate(j,fallback))continue;
         store_items[store_count++]=j;
     }
-    /* No claims about worldwide popularity or sale prices: sort local titles. */
-    for(int j=1;j<store_count;j++){int a=store_items[j],k=j;
-        while(k>0){int b=store_items[k-1],cmp=name_order(sr_app(a),sr_app(b));
-            if(store_sort==1)cmp=-cmp;
-            if(store_sort==2&sr_app(a).recent!=sr_app(b)->recent)cmp=sr_app(a)->recent>sr_app(b)->recent?-1:1;
-            if(cmp>=0)break;store_items[k]=b;k--;}
-        store_items[k]=a;
-    }
+    qsort(store_items,store_count,sizeof store_items[0],store_cmp_remote);
     log_event("store rebuild filter=%d view=%d installed=%d games=%d homebrew=%d apps=%d results=%d fallback=%d",store_filter,store_view,count,games,homebrew,apps_n,store_count,fallback);
 }
 static void store_reset(void){
@@ -284,7 +278,7 @@ static void store_product(void){
     gradient(0,240,960,304,C(0,0,0,0),C(0,0,0,245));
     ui_fit_text(70,342,1.35f,820,WHITE,sr_app(a)->name);
     text(70,365,.72f,LIGHT,sr_app(a)->kind==GAMES?"Full Game":"App");text(160,365,.72f,LIGHT,sr_installed(a)?"Installed":"Free homebrew");
-    box(69,391,180,39,C(26,44,71,180));outline(69,391,180,39);centered(159,416,.86f,WHITE,sr_remote(a)?(sr_busy()?"Working...":sr_installed(a)?"Reinstall":"Download"):store_has(a)?"In Cart":"Add to Cart");
+    box(69,391,180,39,C(26,44,71,180));outline(69,391,180,39);centered(159,416,.86f,WHITE,sr_remote(a)?(sr_busy()?"Working...":sr_installed(a)?"Installed":"Download"):store_has(a)?"In Cart":"Add to Cart");
     if(sr_remote(a)){StoreRemote *r=&sr_entries[a-SR_BASE];char line[128];snprintf(line,sizeof line,"%s | %s | %.1f MB",r->author,r->version,r->size/1048576.f);ui_fit_text(270,404,.72f,610,LIGHT,line);ui_fit_text(270,426,.69f,610,WHITE,r->req[0]?r->req:r->desc);if(sr_job==a-SR_BASE){int phase=atomic_load(&sr_state);if(phase==SR_DOWN){float pct=atomic_load(&sr_bytes)/(float)r->size;box(70,435,180,5,C(60,80,100,255));box(70,435,180*fminf(1,pct),5,WHITE);}else if(phase>=SR_VERIFY){snprintf(line,sizeof line,"%s (%d)",phase==SR_DONE?"Installed":phase==SR_FAIL?"Error":phase==SR_VERIFY?"Verifying":phase==SR_EXTRACT?"Extracting":"Installing",atomic_load(&sr_rc));ui_fit_text(270,448,.70f,610,LIGHT,line);}}}
     box(70,454,820,1,C(180,190,210,100));centered(480,486,.85f,WHITE,"Details");
     ui_fit_text(70,489,.69f,340,LIGHT,sr_app(a)->id);

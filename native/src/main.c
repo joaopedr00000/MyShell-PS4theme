@@ -88,7 +88,7 @@ static void gallery_enter(void);
 static void move_zone(int z);
 enum { LOGIN, HOME, FUNCTIONS, DETAILS, LIBRARY, SETTINGS, WELCOME, POWER_MENU, SAFETY_MENU, SETTINGS_SUB, SOCIAL_PAGE, INFO_PAGE, GALLERY, PHOTO_VIEW, VIDEO_VIEW, SYSTEM_PAGE };
 enum {SYS_LIBRARY, SYS_GALLERY, SYS_STORE, SYS_NEWS, SYS_BROWSER, SYS_MEDIA, SYS_PLAYROOM,SYS_TV,SYS_NOW,SYS_CREATE_FOLDER};
-static int system_page,system_pos,media_mode,store_filter,store_focus,store_count,store_items[MAX_APPS];
+static int system_page,system_pos,media_mode,store_filter,store_focus,store_count,store_items[MAX_APPS+4096];
 static void store_art_wanted(unsigned char *keep,int *queue,int *n,int *wanted);
 static int news_scroll;
 static int ref_page,ref_cursor,ref_notice,ref_social_tab,ref_social_rail=1;

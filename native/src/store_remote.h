@@ -27,7 +27,7 @@ static int sr_remote(int a){return a>=SR_BASE&&a-SR_BASE<sr_count;}
 static App *sr_app(int a){return sr_remote(a)?&sr_entries[a-SR_BASE].app:&apps[a];}
 static int sr_valid(int a){return (a>=0&&a<count)||sr_remote(a);}
 static int sr_local(int a){return sr_remote(a)?find_app(sr_app(a)->id):a;}
-static int sr_installed(int a){return sr_local(a)>=0&&sr_local(a)<count;}
+static int sr_installed(int a){if(sr_local(a)>=0&&sr_local(a)<count)return 1;if(!sr_remote(a))return 0;char path[128];SceIoStat st;snprintf(path,sizeof path,"ux0:app/%s/sce_sys/param.sfo",sr_app(a)->id);return sceIoGetstat(path,&st)>=0;}
 static int sr_url(const char *u){
     size_t n=strlen(u);
     return n>4&&n<508&&!strncmp(u,"https://github.com/",19)&&strstr(u,"/releases/download/")&&!strcasecmp(u+n-4,".vpk")&&!strchr(u,'?')&&!strchr(u,'#');
@@ -130,8 +130,9 @@ static int sr_safe_name(const char *s){
 static int sr_parents(char *p){
     for(char *s=p+strlen(SR_STAGE)+1;*s;s++)if(*s=='/'){*s=0;int rc=sceIoMkdir(p,0777);if(rc<0&&!sr_exists(p)){*s='/';return 0;}*s='/';}return 1;
 }
+static int sr_space(uint64_t need){uint64_t cap=0,freeb=0;return sceAppMgrGetDevInfo("ux0:",&cap,&freeb)>=0&&freeb>=need+16u*1024u*1024u;}
 static int sr_extract(void){
-    if(!sr_clean(SR_STAGE,0)||sceIoMkdir(SR_STAGE,0777)<0)return 0;
+    if(sr_exists(SR_STAGE)||sceIoMkdir(SR_STAGE,0777)<0)return 0;
     unzFile z=unzOpen(SR_VPK);if(!z)return 0;
     int rc=unzGoToFirstFile(z),ok=1,files=0;uint64_t total=0;unsigned char buf[8192];
     while(rc==UNZ_OK&&ok&&!atomic_load(&sr_cancel)){
@@ -139,7 +140,7 @@ static int sr_extract(void){
         if(unzGetCurrentFileInfo(z,&info,name,sizeof name,NULL,0,NULL,0)!=UNZ_OK||info.size_filename>=sizeof name||++files>12000){ok=0;break;}
         name[info.size_filename]=0;
         if(strlen(name)!=info.size_filename||!sr_safe_name(name)||((info.external_fa>>16)&0170000)==0120000||info.flag&1){ok=0;break;}
-        total+=info.uncompressed_size;if(total>2ull*SR_LIMIT){ok=0;break;}
+        total+=info.uncompressed_size;if(total>2ull*SR_LIMIT||!sr_space(info.uncompressed_size)){ok=0;break;}
         int n=snprintf(path,sizeof path,SR_STAGE "/%s",name);if(n<0||n>=sizeof path||!sr_parents(path)){ok=0;break;}
         if(name[strlen(name)-1]=='/'){rc=unzGoToNextFile(z);continue;}
         if(sr_exists(path)||unzOpenCurrentFile(z)!=UNZ_OK){ok=0;break;}
@@ -203,12 +204,12 @@ static int sr_worker(SceSize n,void *arg){
         else {sceIoRemove(SR_CAT ".tmp");if(sr_parse(SR_CAT))rc=0;else rc=-310;}
     }else{
         const StoreRemote *x=&sr_entries[sr_job];
-        rc=sr_fetch(x->url,SR_VPK,x->size);
+        rc=sr_exists(SR_STAGE)?-315:sr_space((uint64_t)x->size*2)?sr_fetch(x->url,SR_VPK,x->size):-314;
         if(!rc){atomic_store(&sr_state,SR_VERIFY);if(!sr_hash(x))rc=-311;}
         if(!rc){atomic_store(&sr_state,SR_EXTRACT);if(!sr_extract())rc=-312;}
         if(!rc&&!atomic_load(&sr_cancel)){atomic_store(&sr_state,SR_PROMOTE);rc=sr_promote(x->app.id);}
         else if(!rc)rc=-313;
-        if(atomic_load(&sr_state)!=SR_PROMOTE||rc==0)sr_clean(SR_STAGE,0);
+        if(atomic_load(&sr_state)==SR_EXTRACT||rc==0)sr_clean(SR_STAGE,0);
         if(!rc)sceIoRemove(SR_VPK);
     }
     atomic_store(&sr_rc,rc);atomic_store(&sr_state,rc?SR_FAIL:SR_DONE);return 0;
