@@ -29,9 +29,18 @@ jobs:
           cmake -E tar tf build/VitaOrbis.vpk
           test -s build/eboot.bin
           test -s build/plugin/VitaOrbisBoot.suprx
+      - name: Package exact original VPK with RTL 1.2.0
+        run: |
+          mkdir -p /tmp/rtl
+          curl --fail --location --retry 2 "https://github.com/joaopedr00000/MyShell-PS4theme/releases/download/final/VitaOrbis.vpk" -o /tmp/rtl/base.vpk
+          for file in return-to-launcher.suprx return-to-launcher-hide-livearea.skprx; do
+            curl --fail --location --retry 2 "https://github.com/jimbob4000/Vita-Return-to-Launcher/releases/download/v1.2.0/$file" -o "/tmp/rtl/$file"
+          done
+          curl --fail --location --retry 2 "https://raw.githubusercontent.com/jimbob4000/Vita-Return-to-Launcher/v1.2.0/LICENSE" -o /tmp/rtl/LICENSE
+          python3 native/tools/pack_rtl.py /tmp/rtl/base.vpk build /tmp/rtl build/VitaOrbis-RTL-Graphics-test.vpk
       - uses: actions/upload-artifact@v4
         with:
-          name: VitaOrbis-ValCover-test
-          path: build/VitaOrbis.vpk
+          name: VitaOrbis-RTL-Graphics-test
+          path: build/VitaOrbis-RTL-Graphics-test.vpk
           retention-days: 2
           if-no-files-found: error

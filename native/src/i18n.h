@@ -4,6 +4,11 @@ static int language=0,online_info=1;
 static const char *lang_names[]={"English","Português (Brasil)","Español","Français","Italiano","Deutsch"};
 static const char *lang_codes[]={"en","pt","es","fr","it","de"};
 static const char *translations[][LANG_COUNT]={
+{"Text DPI","DPI do texto","DPI del texto","DPI du texte","DPI del testo","Text-DPI"},
+{"Antialiasing (restart)","Antialiasing (reiniciar)","Antialiasing (reiniciar)","Anticrénelage (redémarrer)","Antialiasing (riavvio)","Kantenglättung (Neustart)"},
+{"MSAA 2x","MSAA 2x","MSAA 2x","MSAA 2x","MSAA 2x","MSAA 2x"},
+{"Install","Instalar","Instalar","Installer","Installa","Installieren"},
+{"Return to Launcher 1.2.0","Return to Launcher 1.2.0","Return to Launcher 1.2.0","Return to Launcher 1.2.0","Return to Launcher 1.2.0","Return to Launcher 1.2.0"},
 {"Add Filter","Adicionar filtro","Añadir filtro","Ajouter un filtre","Aggiungi filtro","Filter hinzufügen"},
 {"Add to Cart","Adicionar ao carrinho","Añadir al carrito","Ajouter au panier","Aggiungi al carrello","In den Einkaufswagen"},
 {"In Cart","No carrinho","En el carrito","Dans le panier","Nel carrello","Im Einkaufswagen"},

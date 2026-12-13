@@ -59,6 +59,7 @@ extern const char *sqlite3_errmsg(sqlite3 *);
 #define C(r,g,b,a) RGBA8(r,g,b,a)
 #define WHITE C(242,249,255,255)
 #define LIGHT C(188,220,247,255)
+#include "graphics_options.h"
 #include "i18n.h"
 
 typedef struct { char id[10], name[128], category[12], content_id[64]; int kind, favorite, homebrew, override; unsigned recent; uint64_t launched,installed,local_launch; } App;
@@ -1672,6 +1673,7 @@ static void home_draw(void){
 
 }
 #include "boot_manager.h"
+#include "rtl_manager.h"
 #include "../valcover_api.h"
 #ifdef ORBIS_VALCOVER
 #include "cover_manager.h"
@@ -1698,9 +1700,9 @@ static void settings_ref_footer(void){
     text(x+32,507,scale,WHITE,name);
     /* No PS Plus badge without confirmed entitlement. */
 }
-static int settings_rows(int g){const int n[]={2,1,2,4,LANG_COUNT,7,0,0,0,1};
+static int settings_rows(int g){const int n[]={2,1,2,6,LANG_COUNT,8,0,0,0,1};
 #ifdef ORBIS_VALCOVER
-    if(g==5)return 8;
+    if(g==5)return 9;
 #endif
     return g>=0&&g<10?n[g]:0;}
 static void page_title(const char *name){ui_fit_text(54,57,1.25f,852,WHITE,name);box(0,69,960,1,C(157,203,255,66));}
@@ -1732,17 +1734,20 @@ static void settings_draw(void){
 
     }else{
         int g=settings_group,n=settings_rows(g);x+=28.f*(1-smooth01(settings_age));
-        char mv[32],sv[32];snprintf(mv,sizeof mv,"%d%%",music_volume);snprintf(sv,sizeof sv,"%d%%",sfx_volume);
+        char mv[32],sv[32],dpi[16];snprintf(dpi,sizeof dpi,"%d%%",gfx_scale);snprintf(mv,sizeof mv,"%d%%",music_volume);snprintf(sv,sizeof sv,"%d%%",sfx_volume);
         const char *labels[16]={0},*values[16]={0};
         if(g==0){labels[0]="Read the PS Vita system safety guide.";labels[1]="Stop playing if you feel unwell.";}
         else if(g==1){labels[0]="Online game info";values[0]=online_info?"On":"Off";}
         else if(g==2){labels[0]="Moving background";values[0]=dynamic_theme?"On":"Off";labels[1]="Game backgrounds";values[1]=game_art?"On":"Off";}
-        else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;}
+        else if(g==3){labels[0]="System music";values[0]=music_enabled?"On":"Off";labels[1]="Music volume";values[1]=mv;labels[2]="Sound effects";values[2]=sfx_enabled?"On":"Off";labels[3]="Effects volume";values[3]=sv;labels[4]="Text DPI";values[4]=dpi;labels[5]="Antialiasing (restart)";values[5]=gfx_msaa?"MSAA 2x":"Off";}
         else if(g==4){for(int i=0;i<LANG_COUNT;i++){labels[i]=lang_names[i];values[i]=i==language?"✓":NULL;}}
         else if(g==9){labels[0]="Time Format";values[0]=clock_12h?"12-hour":"24-hour";}
         else {labels[0]="Refresh installed titles";labels[1]="Diagnostics";labels[2]="Limit Number of Content Items on Home Screen";values[2]=home_limit?"On":"Off";labels[3]="Credits - Tester";values[3]="OlitroxBoii134";labels[4]="Install auto-start plugin";values[4]=ob_installed()?"Installed":"Off";labels[5]="Uninstall auto-start plugin";labels[6]="PS button opens VitaOrbis (Beta)";values[6]=ob_ps_enabled()&&ob_installed()?"On":"Off";
 #ifdef ORBIS_VALCOVER
             labels[7]="Install / remove ValCover (Beta)";values[7]=vc_setting_value();
+            labels[8]="Return to Launcher 1.2.0";values[8]=rtl_value();
+#else
+            labels[7]="Return to Launcher 1.2.0";values[7]=rtl_value();
 #endif
         }
         setting_selection(x,base+sub_focus*43.f,w);
@@ -2011,7 +2016,7 @@ static void launch_at_exit(void){
     unsigned old_recent=app->recent,old_counter=recent_counter;
     uint64_t old_date=app->local_launch;
     app->recent=++recent_counter;app->local_launch=local_date_now();save_history();
-    ob_save_profile();ob_prepare_launch(app->id);
+    ob_save_profile();ob_prepare_launch(app->id);rtl_prepare(app->id);
     log_event("direct launch dispatch id=%s flags=00020000",app->id);flush_log();
     /* VitaSDK documents 0x20000 as the non-LiveArea URI launch mode.
        One request only; do not wait or run cleanup after acceptance. */
@@ -2029,7 +2034,7 @@ static void launch_at_exit(void){
 #ifdef ORBIS_VALCOVER
     if(covered)vc_hide();
 #endif
-    sceIoRemove(OB_LAUNCH);
+    sceIoRemove(OB_LAUNCH);sceIoRemove(RTL_INTENT);
     app->recent=old_recent;app->local_launch=old_date;recent_counter=old_counter;save_history();
     log_event("direct launch failed id=%s rc=%08X; restarting launcher",app->id,(unsigned)rc);flush_log();
     /* Resources are already shut down: reopen this SELF, not a second
@@ -2118,15 +2123,19 @@ static void input(unsigned p){
         if(g==3&&(settings_item==1||settings_item==3)&&(p&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT))){
             int *v=settings_item==1?&music_volume:&sfx_volume;*v=clamp(*v+((p&SCE_CTRL_RIGHT)?10:-10),100);music_save();
         }
+        if(g==3&&settings_item==4&&(p&(SCE_CTRL_LEFT|SCE_CTRL_RIGHT))&&!(p&SCE_CTRL_CROSS))gfx_step_scale((p&SCE_CTRL_RIGHT)?1:-1);
         if(p&SCE_CTRL_CROSS){
             if(g==1){online_info=!online_info;locale_save();}
             else if(g==2){if(settings_item==0)dynamic_theme=!dynamic_theme;else game_art=!game_art;save_theme();}
-            else if(g==3){if(settings_item==0)music_toggle();else if(settings_item==2){sfx_enabled=!sfx_enabled;music_save();}else {int *v=settings_item==1?&music_volume:&sfx_volume;*v=*v>=100?0:*v+10;music_save();}}
+            else if(g==3){if(settings_item==0)music_toggle();else if(settings_item==2){sfx_enabled=!sfx_enabled;music_save();}else if(settings_item==4)gfx_step_scale(1);else if(settings_item==5){gfx_toggle_aa();snprintf(status,sizeof status,"Restart VitaOrbis to apply antialiasing");}else {int *v=settings_item==1?&music_volume:&sfx_volume;*v=*v>=100?0:*v+10;music_save();}}
             else if(g==4){language=settings_item;locale_save();}
             else if(g==9){clock_12h=!clock_12h;clock_config(1);}
             else if(g==5){if(settings_item==0){clear_icons();scan();}else if(settings_item==1)snprintf(status,sizeof status,"Send session.log and previous.log for diagnostics");else if(settings_item==2){home_limit=!home_limit;home_config(1);home_rebuild();}else if(settings_item==3){snprintf(status,sizeof status,"Special thanks to OlitroxBoii134 for testing VitaOrbis!");}else if(settings_item==4)ob_change(1);else if(settings_item==5)ob_change(0);else if(settings_item==6)ob_toggle_ps();
 #ifdef ORBIS_VALCOVER
             else if(settings_item==7)vc_change();
+            else if(settings_item==8)rtl_install();
+#else
+            else if(settings_item==7)rtl_install();
 #endif
             }
         }return;
@@ -2189,19 +2198,20 @@ int main(void){
     log_event("VitaOrbis 00.30 boot; optional auto-start test");flush_log();
     {FILE *v=fopen(DATA "/build-version.txt","w");if(v){fputs("00.30\n",v);fclose(v);}}
     account_name_local();
-    load_theme();locale_load();home_config(0);clock_config(0);
-    int rc=vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
+    load_theme();locale_load();home_config(0);clock_config(0);gfx_load();
+    log_event("graphics scale=%d msaa=%d",gfx_scale,gfx_active?2:0);flush_log();
+    int rc=gfx_active?vita2d_init_advanced_with_msaa(1024*1024,SCE_GXM_MULTISAMPLE_2X):vita2d_init();if(rc<0){log_event("vita2d init rc=%08X",(unsigned)rc);return 1;}
     vita2d_set_clear_color(C(4,25,90,255));
     vita2d_set_vblank_wait(1);
     font=vita2d_load_default_pgf();if(!font){log_event("font load failed");vita2d_fini();return 1;}
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();store_skin_load();battery_assets_load();battery_load_state();
     folder_load();scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT,SCE_TOUCH_SAMPLING_STATE_START);
-    sceIoRemove(OB_EXIT);if(ob_take_return()){battery_home_request=1;home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
+    sceIoRemove(OB_EXIT);if(ob_take_return()||rtl_take_return()){battery_home_request=1;home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
     start_loader();load_effects();avatar_start();social_start();meta_start();trophy_art_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
-    unsigned frames=0,slow=0;last_flush=prev;
+    unsigned frames=0,slow=0,gfx_frames=0;last_flush=prev;
     uint64_t next_plugin_check=0;
     while(running){
         uint64_t start=ticks(),elapsed=start-prev;prev=start;
@@ -2318,6 +2328,7 @@ int main(void){
         /* libvita2d resets its transient vertex pool at the next scene. */
         vita2d_wait_rendering_done();
         uint64_t work=ticks()-start;vita2d_swap_buffers();
+        if(gfx_trial&&++gfx_frames>=120)gfx_confirm();
         if(launch_pending>=0&&launch_mix>=1.f)launch_now();
         uint64_t frame=ticks()-start;frames++;frame_total+=frame;work_total+=work;
         if(frame>frame_max)frame_max=frame;if(work>work_max)work_max=work;if(frame>25000)slow++;
@@ -2331,7 +2342,7 @@ int main(void){
         if(now-last_flush>=1000000){flush_log();last_flush=now;}
     }
     egg_finish();offline_shutdown();gallery_shutdown();music_shutdown();free_effects();stop_loader();trophy_art_shutdown();social_shutdown();meta_shutdown();avatar_shutdown();
-    log_event("normal exit");flush_log();
+    gfx_confirm();log_event("normal exit");flush_log();
     clear_icons();battery_assets_free();ui_free();if(boot_logo)vita2d_free_texture(boot_logo);if(avatar_tex)vita2d_free_texture(avatar_tex);if(welcome_logo)vita2d_free_texture(welcome_logo);vita2d_free_pgf(font);vita2d_fini();
     launch_at_exit();
     if(log_file){fclose(log_file);log_file=NULL;}return 0;
