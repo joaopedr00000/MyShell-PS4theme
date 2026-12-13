@@ -1480,6 +1480,8 @@ static void draw_home_footer(void){
        Keep the settings/social footers completely independent. */
     if(zone!=HOME&&zone!=DETAILS)return;
     if(ref_page||ref_notice||folder_mode||option_open||launch_pending>=0)return;
+    /* The collection owns the lower title strip; do not overlay footer hints. */
+    if(zone==HOME&&home_collection(selected)!=-1)return;
     if(app_footer_mix>.001f){
         float a=ui_alpha,m=smooth01(app_footer_mix);
         float y=544-68*m;ui_alpha=a*m;
