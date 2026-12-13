@@ -132,23 +132,20 @@ static void rtl_install(void){
        !rtl_copy("app0:/plugins/return-to-launcher-hide-livearea.skprx",RTL_KERNEL,29131)){
         free(old);free(prior);snprintf(status,sizeof status,"RTL files missing or conflict");return;
     }
-    int autoboot=prior&&strstr(prior,"autoboot=ORBS00001")!=NULL;
-    for(const char *s=old;*s;){const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);
-        if(rtl_line(s,l,"ur0:tai/VitaOrbisBoot.suprx")||rtl_line(s,l,"ur0:/tai/VitaOrbisBoot.suprx"))autoboot=1;s+=l;}
     sceIoMkdir(RTL_DIR,0777);
     char cfg[256];int len=snprintf(cfg,sizeof cfg,
-        "enabled=1\nlaunchers=ORBS00001\nautoboot=%s\nskip_button=UP\ninput_cancels=0\nreturn_delay_ms=0\nhide_livearea=1\nps_menu=1\nlockscreen=system\n",autoboot?"ORBS00001":"");
+        "enabled=1\nlaunchers=ORBS00001\nautoboot=ORBS00001\nskip_button=UP\ninput_cancels=0\nreturn_delay_ms=0\nhide_livearea=1\nps_menu=1\nlockscreen=system\n");
     if(prior&&!ob_exists(RTL_CFG ".orbis.bak")&&!ob_write(RTL_CFG ".orbis.bak",prior,cn)){free(old);free(prior);return;}
     if(len<=0||len>=(int)sizeof cfg||!ob_write(RTL_CFG,cfg,(size_t)len)||!rtl_edit(p,old,n,1)){
         if(prior)ob_write(RTL_CFG,prior,cn);else sceIoRemove(RTL_CFG);
         free(old);free(prior);snprintf(status,sizeof status,"RTL config failed; backup retained");return;
     }
-    free(old);free(prior);ob_flag(RTL_OWNED);
+    free(old);free(prior);ob_flag(RTL_OWNED);sceIoRemove(RTL_DIR "/off");
     ob_flag(DATA "/boot.disabled");sceIoRemove(DATA "/boot.launch");sceIoRemove(DATA "/boot.return");
     sceIoRemove(DATA "/cover.enable");sceIoRemove(DATA "/cover.ready");sceIoRemove(RTL_REMOVE);
     /* Old binaries may still be mapped: only deactivate now, clean after reboot. */
     ob_flag(DATA "/rtl.legacy.cleanup");
-    log_event("RTL 1.2.0 registered ORBS00001; reboot required");snprintf(status,sizeof status,"Return to Launcher installed - restart required");rtl_reboot();
+    log_event("RTL 1.2.0 registered ORBS00001, autoboot enabled; reboot required");snprintf(status,sizeof status,"Return to Launcher installed - restart required");rtl_reboot();
 }
 static void rtl_uninstall(void){
     rtl_cache=-3;size_t n=0,cn=0;const char *p=ob_config();
