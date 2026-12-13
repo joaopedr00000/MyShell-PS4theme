@@ -2176,7 +2176,8 @@ int main(void){
     for(int i=0;i<CACHE;i++)icons[i].index=-1;
     welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();store_skin_load();battery_assets_load();battery_load_state();
     folder_load();scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT,SCE_TOUCH_SAMPLING_STATE_START);
-    rtl_cleanup();if(rtl_take_return()){battery_home_request=1;home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;home_sync();log_event("plugin launch: direct home profile=%d",profile);}
+    rtl_cleanup();int returning=rtl_take_return(),autohome=!returning&&rtl_autoboot_home();
+    if(returning||autohome){home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;focus_age=1.f;theme_mix=1.f;welcome_age=INTRO_END;login_sfx_due=0;home_sync();log_event("RTL %s: direct home, profile=%d",returning?"return":"autoboot configured",profile);flush_log();}
     start_loader();load_effects();avatar_start();social_start();meta_start();trophy_art_start();gallery_start();music_start();int last_music=-1,last_track=-1;
     unsigned last=0;int repeat=0;
     uint64_t prev=ticks(),window=prev,frame_total=0,frame_max=0,work_total=0,work_max=0;
@@ -2243,7 +2244,7 @@ int main(void){
         if(!running)break;
         battery_poll(start);
         int ms=atomic_load(&music_state),mt=atomic_load(&music_track);if(ms!=last_music||mt!=last_track){log_event("music track=%d state=%d rc=%08X volume=%d",mt,ms,(unsigned)atomic_load(&music_rc),music_volume);last_music=ms;last_track=mt;}
-        avatar_poll();social_poll();meta_poll();trophy_art_poll();gallery_poll();offline_poll();store_remote_poll();store_remote_refresh();egg_tick();update_layout();prepare_art();
+        avatar_poll();social_poll();meta_poll();trophy_art_poll();gallery_poll();offline_poll();store_remote_poll();sa_poll();store_remote_refresh();egg_tick();update_layout();prepare_art();
         if(dynamic_theme)scene_time+=dt;
         vita2d_start_drawing();vita2d_clear_screen();
         int store_scene=zone==SYSTEM_PAGE&&system_page==SYS_STORE;

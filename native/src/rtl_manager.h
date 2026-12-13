@@ -178,10 +178,24 @@ static void rtl_cleanup(void){
 static void rtl_prepare(const char *id){
     if(rtl_state()==1&&strncmp(id,"NPXS",4))ob_flag(RTL_INTENT);
 }
+static void rtl_restore_profile(void){
+    profile=1;FILE *f=fopen(OB_PROFILE,"rb");if(f){int p=fgetc(f);fclose(f);if(p=='1'||p=='2')profile=p-'0';}
+}
+static int rtl_autoboot_home(void){
+    if(rtl_state()!=1||ob_exists(RTL_DIR "/off"))return 0;
+    size_t n=0;char *b=ob_read(RTL_CFG,&n,16384);if(!b)return 0;
+    int enabled=0,target=0;
+    for(const char *s=b;*s;){const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);
+        if(rtl_line(s,l,"enabled=1"))enabled=1;
+        if(rtl_line(s,l,"autoboot=ORBS00001"))target=1;
+        s+=l;
+    }
+    free(b);if(enabled&&target){rtl_restore_profile();return 1;}return 0;
+}
 static int rtl_take_return(void){
     if(!ob_exists(RTL_INTENT))return 0;
     sceIoRemove(RTL_INTENT);
     if(rtl_state()!=1)return 0;
-    FILE *f=fopen(OB_PROFILE,"rb");if(f){int p=fgetc(f);fclose(f);if(p>='0'&&p<='2')profile=p-'0';}
+    rtl_restore_profile();
     return 1;
 }

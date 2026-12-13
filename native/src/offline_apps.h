@@ -49,7 +49,7 @@ static void offline_poll(void){
     }
 }
 #include "store_local.h"
-static void offline_shutdown(void){sr_shutdown();camera_close();store_skin_free();}
+static void offline_shutdown(void){sa_shutdown();sr_shutdown();camera_close();store_skin_free();}
 static void offline_enter(int k){if(k==SYS_STORE)store_reset();else if(k==SYS_BROWSER)browser_reset();else if(k==SYS_PLAYROOM){cam_device=0;cam_effect=0;cam_x=480;cam_y=255;camera_open();}}
 /* Restore the exact procedural background used by the original Store.
  * It is drawn once inside the isolated Store scene, never from a screenshot.

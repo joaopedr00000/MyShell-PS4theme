@@ -1,13 +1,16 @@
 #pragma once
 /* Existing PS4-inspired layout; homebrew backend is separate. */
 #include "store_remote.h"
+#include "store_art.h"
 enum {ST_FEATURED,ST_HOT,ST_TRENDING,ST_POPULAR,ST_DEALS,ST_PERSONAL,ST_RE,ST_GENIE,ST_VUDU,ST_GAMES,ST_ADDONS,ST_MOVIES,ST_TV,ST_APPS,ST_FREE,ST_EXTRAS,ST_PLUS,ST_VR,ST_NOW,ST_VUE,ST_MUSIC,ST_VIDEO,ST_POWERS,ST_EVENTS,ST_REWARDS,ST_PREORDER,ST_LIBRARY,ST_MYVIDEOS,ST_REDEEM,ST_PAYMENT,STORE_TABS};
 static const char *store_tabs[STORE_TABS]={"Featured","What's Hot","Trending","Popular","Deals","Just for You","Resident Evil","Greg the Genie","VUDU","Games","Add-Ons","Movies","TV Shows","Apps","Free","Extras","PS Plus","PS VR","PS Now","PS Vue","PS Music","PS Video","PS Originals","Live Events","Sony Rewards","My PS Now Games","Library","My Videos","Redeem Codes","Payment Methods"};
 enum {SV_BROWSE,SV_CATALOG,SV_PRODUCT,SV_SEARCH,SV_CART,SV_REDEEM,SV_PAYMENT};
 static int store_view,store_top,store_detail=-1,store_parent,store_gridtop,store_sort,store_popup,store_popup_pos,store_letter,store_search_col,store_query_len,store_cart_count,store_cart_pos,store_cart_parent;
 static int store_cart[MAX_APPS];
 static char store_query[32];
-static int store_game_sub;
+static int store_game_sub,store_product_panel;
+static float store_product_slide;
+static uint64_t store_product_at;
 static const char *store_game_labels[]={"New","Pre-Orders","Popular","Deals","Genres","Catalog"};
 static uint64_t store_entered,store_transition;
 /* Store-only motion state. Logical navigation never depends on frame rate.
@@ -179,9 +182,13 @@ static void store_footer(int back_only){
     const char *name=profile==2?"Guest":profile==0?"New User":player_name;
     store_label(739,492,name,"Enter",35,185,LIGHT);
 }
+static vita2d_texture *store_icon(int a){
+    int local=sr_local(a);vita2d_texture *im=local>=0&&local<count?icon_for(local):NULL;
+    return im?im:sa_get(a);
+}
 static void store_art(int a,float x,float y,float w,float h){
     box(x,y,w,h,C(4,25,76,255));if(!sr_valid(a))return;
-    int local=sr_local(a);vita2d_texture *im=local>=0&&local<count?icon_for(local):NULL;if(im)fit_art(im,x,y,w,h,1);else{glyph(I_GAME,x+w*.5f-12,y+h*.5f-20,24,LIGHT);ui_fit_text(x+6,y+h-8,.64f,w-12,WHITE,sr_app(a)->name);}
+    vita2d_texture *im=store_icon(a);if(im)fit_art(im,x,y,w,h,1);else{glyph(I_GAME,x+w*.5f-12,y+h*.5f-20,24,LIGHT);ui_fit_text(x+6,y+h-8,.64f,w-12,WHITE,sr_app(a)->name);}
 }
 static void store_card(int a,float x,float y,float w,float h,int focus,int wide){
     if(!sr_valid(a))return;
@@ -218,7 +225,7 @@ static void store_featured(void){
     if(!sr_valid(a)){centered(590,260,.92f,LIGHT,"No matching titles.");return;}
     int local_bg=sr_local(a);int slot=local_bg>=0&&local_bg<count?bg_find(local_bg):-1;float x=216.f*store_draw_rail;
     if(slot>=0&&backgrounds[slot].tex)fit_art(backgrounds[slot].tex,x,0,960-x,STORE_FOOT_Y,1);
-    else {int local=sr_local(a);vita2d_texture *im=local>=0&&local<count?icon_for(local):NULL;/* Do not blow up a 128px icon to a 744px banner. */if(im)fit_art(im,x+35,65,400,350,0);else store_art(a,x+35,65,350,350);}
+    else {vita2d_texture *im=store_icon(a);/* Do not blow up a 128px icon to a 744px banner. */if(im)fit_art(im,x+35,65,400,350,0);else store_art(a,x+35,65,350,350);}
     gradient(x,270,960-x,203,C(0,0,0,0),C(0,0,0,224));
     store_label(x+35,440,sr_app(a)->name,"What’s Hot",118,960-x-70,WHITE);
     if(store_focus==1)outline(x+25,76,410,391);
@@ -256,7 +263,7 @@ static void store_mosaic(void){
 static void store_grid(void){
     const char *heading=store_filter==ST_GAMES?(store_game_sub==2?"Top Games":store_game_sub==5?"Catalog":"New Games"):store_filter==ST_APPS?"Popular Apps":store_filter==ST_POPULAR?"Top Games":store_tabs[store_filter];
     store_label(87,115,"PS Vita","PS Vita",84,110,LIGHT);store_label(89,167,heading,"Top Games",183,510,C(218,231,250,255));
-    if(store_count){int a=store_items[0];int local=sr_local(a);vita2d_texture *im=local>=0&&local<count?icon_for(local):NULL;box(625,60,260,126,C(4,25,76,255));if(im)fit_art(im,625,60,260,126,1);}
+    if(store_count){int a=store_items[0];vita2d_texture *im=store_icon(a);box(625,60,260,126,C(4,25,76,255));if(im)fit_art(im,625,60,260,126,1);}
     box(0,206,960,36,C(1,15,56,230));box(0,206,960,1,C(160,195,255,65));box(0,241,960,1,C(160,195,255,65));
     store_label(99,229,"Add Filter","Add Filter",72,115,LIGHT);store_label(793,229,"Sort","Sort",30,70,LIGHT);
     if(store_focus==2)outline(87,206,141,36);if(store_focus==3)outline(782,206,100,36);
@@ -271,17 +278,72 @@ static void store_grid(void){
     vita2d_set_clip_rectangle(0,STORE_TOP_PAD,960,STORE_TOP_PAD+STORE_VIEW_H);vita2d_enable_clipping();
     if(store_popup){float x=store_popup==1?87:665;box(x,242,222,store_popup==1?73:109,C(4,22,64,255));const char *opts[]={"Name: A-Z","Name: Z-A","Recently Used"};for(int j=0;j<(store_popup==1?2:3);j++){const char *label=store_popup==1?(j==0?"All":"Installed"):opts[j];if(j==store_popup_pos)box(x,242+j*36,222,35,C(130,160,210,255));text(x+12,265+j*36,.8f,WHITE,label);}}
 }
-/* Product hero follows the supplied 09:40 screen; metadata is local only. */
+/* 09:36-09:49: black title reveal, hero fade, slim white download
+ * rectangle, metadata line, fixed bottom details/required-space strip.
+ * The reference never actually downloads; phase labels use real job state. */
+#define SP_X 70.f
+#define SP_Y 390.f
+#define SP_W 112.f
+#define SP_H 36.f
+static float store_product_age(void){return (ticks()-store_product_at)/1000000.f;}
+static void store_product_wrap(float x,float y,float w,const char *p,int maxlines){
+    for(int row=0;*p&&row<maxlines;row++){
+        char line[256];size_t n=strlen(p);if(n>=sizeof line)n=sizeof line-1;
+        while(n&&((unsigned char)p[n]&0xc0)==0x80)n--;
+        memcpy(line,p,n);line[n]=0;
+        while(n&&vita2d_pgf_text_width(font,.77f,line)>w){do{n--;}while(n&&((unsigned char)line[n]&0xc0)==0x80);line[n]=0;}
+        if(!n)break;
+        if(p[n]&&p[n]!=' '){size_t cut=n;while(cut&&line[cut-1]!=' ')cut--;if(cut){n=cut;line[n]=0;}}
+        text(x,y+row*gfx_size(22),.77f,WHITE,line);p+=n;while(*p==' ')p++;
+    }
+}
 static void store_product(void){
     if(!sr_valid(store_detail))return;int a=store_detail;
-    int local_bg=sr_local(a);int slot=local_bg>=0&&local_bg<count?bg_find(local_bg):-1;if(slot>=0&&backgrounds[slot].tex)fit_art(backgrounds[slot].tex,0,0,960,544,1);else{int local=sr_local(a);vita2d_texture *im=local>=0&&local<count?icon_for(local):NULL;if(im)fit_art(im,0,0,960,544,1);}
-    gradient(0,240,960,304,C(0,0,0,0),C(0,0,0,245));
-    ui_fit_text(70,342,1.35f,820,WHITE,sr_app(a)->name);
-    text(70,365,.72f,LIGHT,sr_app(a)->kind==GAMES?"Full Game":"App");text(160,365,.72f,LIGHT,sr_installed(a)?"Installed":"Free homebrew");
-    box(69,391,180,39,C(26,44,71,180));outline(69,391,180,39);centered(159,416,.86f,WHITE,sr_remote(a)?(sr_busy()?"Working...":sr_installed(a)?"Installed":"Download"):store_has(a)?"In Cart":"Add to Cart");
-    if(sr_remote(a)){StoreRemote *r=&sr_entries[a-SR_BASE];char line[128];snprintf(line,sizeof line,"%s | %s | %.1f MB",r->author,r->version,r->size/1048576.f);ui_fit_text(270,404,.72f,610,LIGHT,line);ui_fit_text(270,426,.69f,610,WHITE,r->req[0]?r->req:r->desc);if(sr_job==a-SR_BASE){int phase=atomic_load(&sr_state);if(phase==SR_DOWN){float pct=atomic_load(&sr_bytes)/(float)r->size;box(70,435,180,5,C(60,80,100,255));box(70,435,180*fminf(1,pct),5,WHITE);}else if(phase>=SR_VERIFY){snprintf(line,sizeof line,"%s (%d)",phase==SR_DONE?"Installed":phase==SR_FAIL?"Error":phase==SR_VERIFY?"Verifying":phase==SR_EXTRACT?"Extracting":"Installing",atomic_load(&sr_rc));ui_fit_text(270,448,.70f,610,LIGHT,line);}}}
-    box(70,454,820,1,C(180,190,210,100));centered(480,486,.85f,WHITE,"Details");
-    ui_fit_text(70,489,.69f,340,LIGHT,sr_app(a)->id);
+    float age=store_product_age(),alpha=ui_alpha,sy=ui_y;
+    ui_alpha=1.f;box(0,0,960,540,C(0,0,0,255));
+    float hero=smooth01((age-.25f)/.58f);
+    int local=sr_local(a),slot=local>=0&&local<count?bg_find(local):-1;
+    vita2d_texture *im=store_icon(a);
+    ui_alpha=hero;
+    if(slot>=0&&backgrounds[slot].tex)fit_art(backgrounds[slot].tex,0,0,960,540,1);
+    else{gradient(0,0,960,540,C(11,37,84,255),C(2,7,18,255));if(im)fit_art(im,330,35,300,290,0);}
+    gradient(0,235,960,305,C(0,0,0,0),C(0,0,0,248));
+    ui_alpha=smooth01((age-.05f)/.35f);
+    float target=store_product_panel?1.f:0.f;store_product_slide+=(target-store_product_slide)*(1-expf(-14.f*dt));
+    if(fabsf(target-store_product_slide)<.002f)store_product_slide=target;
+    float offset=540*store_product_slide;ui_y=sy-offset;
+    ui_fit_text(70,342,1.23f,820,WHITE,sr_app(a)->name);
+    ui_alpha=smooth01((age-.42f)/.42f);
+    StoreRemote *r=sr_remote(a)?&sr_entries[a-SR_BASE]:NULL;
+    char line[192];if(r)snprintf(line,sizeof line,"PS Vita  |  %s  |  %s",r->author,r->version);else snprintf(line,sizeof line,"PS Vita  |  %s",sr_app(a)->id);
+    ui_fit_text(70,365,.65f,820,LIGHT,line);
+    ui_alpha=smooth01((age-.85f)/.24f);
+    float bw=gfx_size(SP_W),bh=gfx_size(SP_H);
+    int phase=r&&sr_job==a-SR_BASE?atomic_load(&sr_state):SR_IDLE;
+    const char *label=sr_installed(a)?"Installed":phase==SR_DOWN?"Downloading":phase==SR_VERIFY?"Verifying":phase==SR_EXTRACT?"Extracting":phase==SR_PROMOTE?"Installing":phase==SR_FAIL?"Retry":r?"Download":"Installed";
+    box(SP_X,SP_Y,bw,bh,C(55,58,64,160));outline(SP_X,SP_Y,bw,bh);centered(SP_X+bw/2,SP_Y+bh*.69f,ui_fit_scale(label,.73f,bw-8),WHITE,label);
+    if(phase==SR_DOWN&&r){float f=fminf(1.f,atomic_load(&sr_bytes)/(float)r->size);box(70,435,220,4,C(90,90,90,180));box(70,435,220*f,4,WHITE);snprintf(line,sizeof line,"%.1f / %.1f MB (%d%%)",atomic_load(&sr_bytes)/1048576.f,r->size/1048576.f,(int)(f*100));ui_fit_text(310,440,.68f,530,LIGHT,line);}
+    else if(phase==SR_FAIL){snprintf(line,sizeof line,"Error 0x%08X",(unsigned)atomic_load(&sr_rc));text(310,420,.68f,LIGHT,line);}
+    else if(r&&r->req[0])ui_fit_text(310,420,.70f,560,LIGHT,r->req);
+    box(70,454,820,1,C(180,190,210,100));
+    text(70,482,.67f,LIGHT,r?"Homebrew":"PS Vita");ui_fit_text(70,502,.60f,240,LIGHT,sr_app(a)->id);
+    centered(480,487,.78f,WHITE,"Details");ref_button(RB_DOWN,473,494,14,16);
+    if(r){glyph(I_APP,854,464,22,LIGHT);snprintf(line,sizeof line,"%.1f MB",r->size/1048576.f);ui_fit_text(770,506,.65f,120,LIGHT,line);}
+    /* Second panel slides in from below, leaving the same hero artwork in place. */
+    ui_y=sy+540-offset;
+    if(store_product_slide>.001f){
+        ui_alpha=1.f;box(0,0,960,540,C(0,0,0,178));
+        if(im)fit_art(im,70,20,50,50,0);
+        ui_fit_text(132,43,.87f,750,WHITE,sr_app(a)->name);
+        if(r)ui_fit_text(132,62,.62f,750,LIGHT,r->version);
+        centered(480,101,.78f,WHITE,"Details");
+        box(70,122,610,330,C(20,20,25,165));outline(70,122,610,330);
+        text(86,151,.73f,LIGHT,r?"Homebrew":"PS Vita");
+        if(r){ui_fit_text(86,179,.74f,575,WHITE,r->author);store_product_wrap(86,213,575,r->desc[0]?r->desc:sr_app(a)->name,6);if(r->req[0])store_product_wrap(86,377,575,r->req,3);snprintf(line,sizeof line,"%.1f MB",r->size/1048576.f);text(710,151,.71f,LIGHT,line);}
+        else ui_fit_text(86,213,.77f,575,WHITE,sr_app(a)->id);
+        box(70,470,820,1,C(180,190,210,100));centered(480,499,.76f,WHITE,"Back");ref_button(RB_CIRCLE,445,508,16,16);
+    }
+    ui_y=sy;ui_alpha=alpha;
 }
 static const char store_letters[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 static void store_search_draw(void){
@@ -301,7 +363,7 @@ static void store_cart_draw(void){
     else {int first=store_cart_pos>=5?store_cart_pos-4:0;if(store_cart_pos==store_cart_count&&first>0)first--;for(int j=first;j<store_cart_count&&j<first+5;j++)store_card(store_cart[j],72,90+(j-first)*73,490,67,j==store_cart_pos,1);}
     box(608,420,273,38,C(45,91,171,255));if(store_cart_pos==store_cart_count||!store_cart_count)outline(608,420,273,38);store_center(744,445,"Continue Shopping","Continue Shopping",134,245,WHITE);
 }
-static void store_open_product(int a,int parent){if(!sr_valid(a))return;store_detail=a;store_parent=parent;store_change(SV_PRODUCT);log_event("store product id=%s parent=%d",sr_app(a)->id,parent);}
+static void store_open_product(int a,int parent){if(!sr_valid(a))return;store_detail=a;store_parent=parent;store_product_panel=0;store_product_slide=0;store_product_at=ticks();store_change(SV_PRODUCT);log_event("store product id=%s parent=%d",sr_app(a)->id,parent);}
 static void store_open_cart(void){store_cart_parent=store_view;store_cart_pos=store_cart_count;store_change(SV_CART);}
 static void store_open_search(void){store_query_len=store_search_col=store_letter=0;store_query[0]=0;store_change(SV_SEARCH);store_rebuild();}
 static void store_activate_rail(void){
@@ -316,7 +378,7 @@ static void store_input(unsigned p){
     if(sr_busy()&&(p&SCE_CTRL_CIRCLE)){if(atomic_load(&sr_state)<SR_PROMOTE)atomic_store(&sr_cancel,1);return;}
     if(p&SCE_CTRL_CIRCLE){
         if(store_popup){store_popup=0;return;}
-        if(store_view==SV_PRODUCT){store_change(store_parent);return;}
+        if(store_view==SV_PRODUCT){if(store_product_panel){store_product_panel=0;return;}store_change(store_parent);return;}
         if(store_view==SV_CART){store_change(store_cart_parent);return;}
         if(store_view==SV_SEARCH||store_view==SV_REDEEM||store_view==SV_PAYMENT){store_change(SV_BROWSE);store_focus=0;store_rebuild();return;}
         if(store_view==SV_CATALOG&&store_filter==ST_GAMES){store_change(SV_BROWSE);store_focus=5;return;}
@@ -344,7 +406,7 @@ static void store_input(unsigned p){
         if((p&SCE_CTRL_CROSS)&&store_count)store_open_product(store_items[system_pos],SV_BROWSE);
         return;
     }
-    if(store_view==SV_PRODUCT){if(sr_remote(store_detail)){if((p&SCE_CTRL_CROSS)&&!sr_busy()&&sr_thread<0){if(sr_installed(store_detail)){snprintf(status,sizeof status,"Already installed; update disabled in first test");return;}sr_start(store_detail-SR_BASE);}return;}if(p&SCE_CTRL_CROSS){if(store_parent==SV_CART){store_change(SV_CART);return;}if(!store_has(store_detail)&&store_cart_count<MAX_APPS)store_cart[store_cart_count++]=store_detail;store_cart_parent=store_parent;store_cart_pos=store_cart_count;store_change(SV_CART);log_event("store cart count=%d",store_cart_count);}return;}
+    if(store_view==SV_PRODUCT){if(p&SCE_CTRL_DOWN){store_product_panel=1;return;}if(p&SCE_CTRL_UP){store_product_panel=0;return;}if(store_product_panel||store_product_age()<1.08f)return;if(sr_remote(store_detail)){if((p&SCE_CTRL_CROSS)&&!sr_busy()&&sr_thread<0){if(sr_installed(store_detail)){snprintf(status,sizeof status,"Already installed; update disabled in first test");return;}sr_start(store_detail-SR_BASE);}return;}if(p&SCE_CTRL_CROSS){if(store_parent==SV_CART){store_change(SV_CART);return;}if(!store_has(store_detail)&&store_cart_count<MAX_APPS)store_cart[store_cart_count++]=store_detail;store_cart_parent=store_parent;store_cart_pos=store_cart_count;store_change(SV_CART);log_event("store cart count=%d",store_cart_count);}return;}
     if(store_view==SV_CART){if(p&SCE_CTRL_UP)store_cart_pos=store_clamp(store_cart_pos-1,store_cart_count);if(p&SCE_CTRL_DOWN)store_cart_pos=store_clamp(store_cart_pos+1,store_cart_count);if(p&SCE_CTRL_CROSS){if(store_cart_pos>=store_cart_count)store_change(store_cart_parent);else store_open_product(store_cart[store_cart_pos],SV_CART);}return;}
     if(store_view==SV_REDEEM||store_view==SV_PAYMENT){if(p&SCE_CTRL_CROSS)ref_unavailable();return;}
     if(store_view==SV_SEARCH){
@@ -392,7 +454,7 @@ static int store_touch(float x,float y){
     if(store_loading()||store_anim_touch_busy())return 1;
     y-=STORE_TOP_PAD; /* identical viewport transform for input */
     if(y<0||y>=STORE_VIEW_H)return 1;
-    if(store_view==SV_PRODUCT){if(x>=69&&x<=249&&y>=391&&y<=430)store_input(SCE_CTRL_CROSS);return 1;}
+    if(store_view==SV_PRODUCT){if(store_product_panel){if(y>=470)store_input(SCE_CTRL_CIRCLE);return 1;}if(y>=454&&x>=350&&x<=610)store_input(SCE_CTRL_DOWN);else if(x>=SP_X&&x<=SP_X+gfx_size(SP_W)&&y>=SP_Y&&y<=SP_Y+gfx_size(SP_H))store_input(SCE_CTRL_CROSS);return 1;}
     if(store_view==SV_CART){if(x>=608&&x<=881&&y>=420&&y<=458){store_cart_pos=store_cart_count;store_input(SCE_CTRL_CROSS);}else if(x>=72&&x<=562&&y>=90&&y<455){int first=store_cart_pos>=5?store_cart_pos-4:0;if(store_cart_pos==store_cart_count&&first>0)first--;int j=first+(int)(y-90)/73;if(j<store_cart_count){store_cart_pos=j;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view==SV_SEARCH){if(x>=300&&x<=360&&y>=60&&y<=425){store_letter=store_clamp(store_letter+(int)roundf((y-220)/45.f),35);store_search_col=0;store_input(SCE_CTRL_CROSS);}else if(x>=409&&y>=105&&y<435){int j=(system_pos>8?system_pos-8:0)+(int)(y-105)/33;if(j<store_count){system_pos=j;store_search_col=1;store_input(SCE_CTRL_CROSS);}}return 1;}
     if(store_view==SV_CATALOG){if(store_popup){float px=store_popup==1?87:665;int j=(int)(y-242)/36;if(x>=px&&x<px+222&&y>=242&&j<(store_popup==1?2:3)){store_popup_pos=j;store_input(SCE_CTRL_CROSS);}else store_popup=0;return 1;}if(y>=206&&y<242){store_focus=x<450?2:3;store_input(SCE_CTRL_CROSS);return 1;}if(x>=86&&x<895&&y>=258&&y<476){int j=store_gridtop+(int)(y-258)/146*3+(int)(x-86)/270;if(j<store_count){system_pos=j;store_focus=1;store_input(SCE_CTRL_CROSS);}}return 1;}
