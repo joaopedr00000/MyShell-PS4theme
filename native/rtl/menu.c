@@ -1526,8 +1526,7 @@ static int ig_step(int b, int rise, const SceCtrlData *pad) {
         orbis_select(menu_focus);
       else if (rise & menu_key_back)
         orbis_action(RTL_MENU_RESUME);
-      else if (rise & SCE_CTRL_TRIANGLE)
-        orbis_action(RTL_MENU_QUIT);
+      else if (rise & SCE_CTRL_TRIANGLE) {if(!ml_orbis_phase)orbis_action(RTL_MENU_QUIT);}
       else if (ig_direct && (rise & SCE_CTRL_PSBUTTON)) /* PS again: back to the game */
         menu_choose(RTL_MENU_RESUME);
       if (!gf_choice)
@@ -1809,8 +1808,7 @@ static void menu_poll(void) {
     orbis_select(menu_focus);
   else if (rise & menu_key_back)
     orbis_action(RTL_MENU_RESUME);
-  else if (rise & SCE_CTRL_TRIANGLE)
-    orbis_action(RTL_MENU_QUIT);
+  else if (rise & SCE_CTRL_TRIANGLE) {if(!ml_orbis_phase)orbis_action(RTL_MENU_QUIT);}
   else if (fall & SCE_CTRL_PSBUTTON)
     menu_choose(RTL_MENU_LIVEAREA);
   if (menu_on)

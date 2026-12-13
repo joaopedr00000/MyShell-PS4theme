@@ -189,6 +189,11 @@ static inline void orb_text(uint32_t *row,int xa,int xb,int y,int top,int center
     int sx=x-center+240;if(sx>=0&&sx<480)row[x]=ml_over_la(row[x],p+sx*2);
   }
 }
+static inline void orb_text_left(uint32_t *row,int xa,int xb,int y,int top,int left,int width,int slot,const uint8_t *L){
+  if(y<top||y>=top+32)return;
+  const uint8_t *p=ML_L_ROW(L,ML_L_Y0+slot*32+y-top);
+  for(int x=left>xa?left:xa;x<left+width&&x<xb;x++)row[x]=ml_over_la(row[x],p+(x-left)*2);
+}
 static inline void orb_icon(uint32_t *row,int xa,int xb,int y,int x,int top,int size,const uint32_t *icon){
   if(!icon||y<top||y>=top+size)return;
   for(int j=x>xa?x:xa;j<x+size&&j<xb;j++)
@@ -197,7 +202,7 @@ static inline void orb_icon(uint32_t *row,int xa,int xb,int y,int x,int top,int 
 /* Alpha masks of close symbol and resume/power-style reference icons.
  * 16x16, packed hex coverage; no dynamic allocations. */
 static const char orb_glyphs[3][257]={
-"0000000000000000000002699620000000019ffeef800000000cf830af14c20000af4004f70cfc0003f7001dd07f9f7009e1007f40fb0dc00bc001fb09f309e10bc009f22f9007e20ae03f80be100ad105f4bf15f6000ea000dff60ed0008f40003fc07f3008f900000532fd68ef9000000004cefeb400000000000221000000",
+"00000000000000000000038ba820000000019eb8bf322000001bd400c90bc100007d2008e16eda0001d7003e61e74f3002e300bb09d11d6003e305e33f501c7002e41d80bb002e5000aa8d16e3006e10003ef51d8003e7000006a09d227ea000000002ddcdc70000000000255410000000000000000000000000000000000000",
 "00000000000000000000006ddeeeed50000002fffffffff1000004fffffffff4000003fd5fff5ef4002437ffafffaff406fffffffffffff40dffffffffc29ff40effffffffb9fff40ef4bff59fffffd00efeffffffd898200effcffcff8000000efd2326ff8000000dfffcdfff80000005fffffffc2000000025555540000000",
 "000000000000000000000007500000000000000ea00000000000200da01100000008f50ea0be3000008f801ea03df20003f9001ea001ec000af1001ea0006f300db0001c80003f600db0000110003f700bd0000000004f4005f500000000be0000cf40000008f500001cfa4236df700000007effffc400000000003552000000"
 };
@@ -212,15 +217,15 @@ static inline void orb_draw(uint32_t *row,int xa,int xb,int y,const uint8_t *L,c
   if(!ml_orbis_phase){
     orb_rect(row,xa,xb,y,0,0,279,544,0xff571d12u);
     orb_rect(row,xa,xb,y,278,0,1,544,0xff360d05u);
-    orb_text(row,xa,xb,y,27,143,224,0,L);
+    orb_text_left(row,xa,xb,y,27,48,222,0,L);
     orb_rect(row,xa,xb,y,0,68,279,1,0xff826b50u);
     const int ys[3]={74,126,222};
     for(int r=0;r<3;r++){
       if(focus==r)orb_border(row,xa,xb,y,49,ys[r],219,44,1);
       orb_glyph(row,xa,xb,y,ys[r]+10,57,r);
-      orb_text(row,xa,xb,y,ys[r]+6,179,170,r+1,L);
+      orb_text_left(row,xa,xb,y,ys[r]+6,97,165,r+1,L);
     }
-    orb_icon(row,xa,xb,y,55,176,34,icon);orb_text(row,xa,xb,y,177,179,175,8,L);
+    orb_icon(row,xa,xb,y,55,176,34,icon);orb_text_left(row,xa,xb,y,177,97,165,8,L);
     orb_rect(row,xa,xb,y,55,214,207,1,0xff826b50u);
     orb_rect(row,xa,xb,y,0,488,279,1,0xff826b50u);
   }else{
@@ -228,11 +233,11 @@ static inline void orb_draw(uint32_t *row,int xa,int xb,int y,const uint8_t *L,c
       unsigned r=33-(unsigned)(y*15/544)-(unsigned)(x*3/960),g=63-(unsigned)(y*22/544)-(unsigned)(x*7/960),b=156-(unsigned)(y*20/544)-(unsigned)(x*11/960);
       row[x]=0xff000000u|(b<<16)|(g<<8)|r;
     }
-    if(ml_orbis_phase==1)orb_text(row,xa,xb,y,27,170,220,1,L);
+    if(ml_orbis_phase==1)orb_text_left(row,xa,xb,y,27,54,220,1,L);
     orb_rect(row,xa,xb,y,0,68,960,1,0xff9c805au);
     orb_text(row,xa,xb,y,132,480,480,ml_orbis_phase==2?7:4,L);
     orb_icon(row,xa,xb,y,150,214,64,icon);
-    orb_text(row,xa,xb,y,231,480,480,8,L);
+    orb_text_left(row,xa,xb,y,231,224,480,8,L);
     orb_rect(row,xa,xb,y,219,284,596,1,0xff9c805au);
     if(ml_orbis_phase==1){
       orb_border(row,xa,xb,y,270,413,195,35,focus==0);orb_border(row,xa,xb,y,494,413,198,35,focus==1);

@@ -511,6 +511,10 @@ static void menu_art(const char *id, int style) {
         float size=q==0?25.0f:q==8?24.0f:19.5f;
         int v=art_text(label,size,0.0f,lang,work+q*ORB_ATLAS_W*ORB_ATLAS_H,ORB_ATLAS_W,ORB_ATLAS_H,25,maxw);
         if(v<0){atlas_ok=0;break;}
+        if(q<=3||q==8){int off=(ORB_ATLAS_W-v)/2;unsigned char *p=work+q*ORB_ATLAS_W*ORB_ATLAS_H;
+          if(off<0){atlas_ok=0;break;}
+          for(int y=0;y<ORB_ATLAS_H;y++){unsigned char *r=p+y*ORB_ATLAS_W;for(int x=0;x<ORB_ATLAS_W;x++)r[x]=x+off<ORB_ATLAS_W?r[x+off]:0;}}
+
       }
       if(atlas_ok){
         l_r=orbis_bands(RTL_MENU_LAYER_L,work,file);
