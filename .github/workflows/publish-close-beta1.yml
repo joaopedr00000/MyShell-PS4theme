@@ -1,0 +1,39 @@
+name: Publish Close Menu Beta 1 (verified artifact)
+on:
+  push:
+    branches: ['experimental/valcover']
+    paths: ['.github/workflows/publish-close-beta1.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve exact tested build
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 49167020450
+          name: VitaOrbis-RTL-Graphics-test
+          path: release
+      - name: Validate VPK and publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mv release/VitaOrbis-RTL-Graphics-test.vpk release/VitaOrbis.vpk
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('release/VitaOrbis.vpk') as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == len(set(z.namelist()))
+              assert {n for n in z.namelist() if n.endswith(('.suprx','.skprx'))} == {'plugins/return-to-launcher.suprx','plugins/return-to-launcher-hide-livearea.skprx'}
+              for n in ['eboot.bin','plugins/return-to-launcher.suprx','plugins/return-to-launcher-hide-livearea.skprx']:
+                  assert z.read(n)[:4] == b'SCE\x00'
+          PY
+          (cd release && sha256sum VitaOrbis.vpk > SHA256SUMS.txt)
+          gh release create v0.3.0-close-beta.1 release/VitaOrbis.vpk release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target 28f26a35660d01ea3ba8e20fdccb424520a3a6b8 --title "VitaOrbis — Close Menu Beta 1" --notes-file RELEASE_CLOSE_BETA1.md --prerelease
+          gh release view v0.3.0-close-beta.1 --repo "$GITHUB_REPOSITORY" --json url,assets,isPrerelease
