@@ -224,6 +224,7 @@ static volatile int menu_linger;                /* our screen replaces LiveArea'
 static volatile SceUInt64 menu_since;
 static volatile SceUInt64 menu_active_t; /* the last input: the timeout counts from it */
 static volatile int menu_pressing;          /* a short PS press may be starting it: mute */
+static volatile int orbis_sfx_event,orbis_sfx_port=-1;
 static volatile int menu_choice;             /* for the plugin; 0 = none */
 static volatile SceUInt64 menu_hold_until;   /* blank until all keys are up */
 static volatile SceUID app_last_pid;         /* last app-layer frame */
@@ -872,6 +873,17 @@ static void menu_move_span(int f0, int f1, int *x0, int *x1) {
 }
 
 static void gf_paint(int y0,int y1,int xa,int xb);
+static SceUInt64 orbis_anim_at,orbis_anim_draw,orbis_close_at;
+static int orbis_quit_sound;
+static void orbis_sound(int n){
+  if(!ml_orbis)return;
+  __atomic_store_n(&orbis_sfx_event,n,__ATOMIC_RELEASE);
+  if(menu_evf>=0)ksceKernelSetEventFlag(menu_evf,1);
+}
+static void orbis_start_anim(void){
+  orbis_anim_at=now_us();orbis_anim_draw=0;ml_orbis_progress=0;
+}
+
 static void orbis_repaint(void){
   if(gf_on){gf_paint(0,ML_H,0,ML_W);return;}
   void *back=menu_back();if(!back||!menu_mem)return;
@@ -881,7 +893,7 @@ static void menu_set_focus(int f) {
   if(ml_orbis){
     int n=ml_orbis_phase==1?2:3;
     if(ml_orbis_phase==2||f<0||f>=n||f==menu_focus)return;
-    menu_focus=f;orbis_repaint();return;
+    orbis_sound(f>menu_focus?7:6);menu_focus=f;orbis_repaint();return;
   }
   if (f < 0 || f >= ML_ROWS || f == menu_focus)
     return;
@@ -971,17 +983,27 @@ static void menu_choose(int c) {
     ksceKernelSetEventFlag(menu_evf, 1);
 }
 
-static SceUInt64 orbis_close_at;
+static void orbis_animate(void){
+  if(!ml_orbis||!orbis_anim_at)return;
+  SceUInt64 now=now_us(),elapsed=now-orbis_anim_at;
+  unsigned duration=ml_orbis_phase==0?270000:ml_orbis_phase==1?400000:180000;
+  if(ml_orbis_progress==256&&ml_orbis_phase!=2)return;
+  if(orbis_anim_draw&&now-orbis_anim_draw<50000)return;
+  int t=elapsed>=duration?256:(int)(elapsed*256/duration);
+  int q=256-t;ml_orbis_progress=256-q*q/256;
+  ml_orbis_clock=(int)((elapsed/4000)&255);
+  orbis_anim_draw=now;orbis_repaint();
+}
 static void orbis_action(int c){
   if(!ml_orbis){menu_choose(c);return;}
   if(ml_orbis_phase==2)return;
   if(ml_orbis_phase==1){
-    if(c==RTL_MENU_RESUME){ml_orbis_phase=0;menu_focus=0;orbis_repaint();}
-    else if(c==RTL_MENU_QUIT){ml_orbis_phase=2;orbis_close_at=now_us();orbis_repaint();}
+    if(c==RTL_MENU_RESUME){orbis_sound(1);ml_orbis_phase=0;menu_focus=0;ml_orbis_progress=256;orbis_anim_at=0;orbis_repaint();}
+    else if(c==RTL_MENU_QUIT){orbis_sound(3);ml_orbis_phase=2;orbis_close_at=now_us();orbis_quit_sound=0;orbis_start_anim();orbis_repaint();}
     return;
   }
-  if(c==RTL_MENU_QUIT){ml_orbis_phase=1;menu_focus=0;orbis_repaint();return;}
-  menu_choose(c);
+  if(c==RTL_MENU_QUIT){orbis_sound(2);ml_orbis_phase=1;menu_focus=0;orbis_start_anim();orbis_repaint();return;}
+  orbis_sound(5);menu_choose(c);
 }
 static void orbis_select(int r){
   if(!ml_orbis){menu_choose(menu_row_choice[r]);return;}
@@ -991,7 +1013,8 @@ static void orbis_select(int r){
 }
 static int orbis_closing(void){
   if(!ml_orbis||ml_orbis_phase!=2)return 0;
-  if(now_us()-orbis_close_at>=900000){ml_orbis_phase=0;menu_choose(RTL_MENU_QUIT);return 0;}
+  if(!orbis_quit_sound&&now_us()-orbis_close_at>=480000){orbis_quit_sound=1;orbis_sound(8);}
+  if(now_us()-orbis_close_at>=900000){ml_orbis_phase=0;orbis_anim_at=0;menu_choose(RTL_MENU_QUIT);return 0;}
   return 1;
 }
 /* Touch: a press on a row highlights it, lifting on the same row picks it.
@@ -1268,6 +1291,7 @@ static int gf_open(char *base, int pitch) {
   menu_bg = gf_bg == RTL_MENU_BG_OK ? gf_bg : menu_capture(); /* made at the press: the same as the cover showed */
   ml_bg_reset();
   menu_focus = 0;ml_orbis_phase=0;
+  if(ml_orbis){orbis_start_anim();orbis_sound(4);}
   gf_on = 1;
   gf_choice = 0;
   gf_paint(0, ML_H, 0, ML_W);
@@ -1500,7 +1524,7 @@ static int ig_step(int b, int rise, const SceCtrlData *pad) {
       ig_end();
       return 1;
     }
-    if(orbis_closing())return 1;
+    orbis_animate();if(orbis_closing())return 1;
     if (!gf_choice&&t - ig_t1 >= MENU_IGNORE_US) {
       static int stick_dir;
       static SceUInt64 stick_next;
@@ -1725,6 +1749,7 @@ static void menu_poll(void) {
     if (fall & SCE_CTRL_PSBUTTON) {
       if (ps_down && t - ps_down < MENU_SHORT_PRESS_US && menu_pid && !on && menu_mem && menu_fb) {
         menu_focus = 0;ml_orbis_phase=0;
+        if(ml_orbis){orbis_start_anim();orbis_sound(4);}
         menu_cover_until = now_us() + MENU_DRAW_COVER_MS * 1000ull; /* black, not LiveArea, while drawn */
         menu_black_ok = 0;
         menu_paint_all(); /* sound is muted by now (since the press) */
@@ -1746,7 +1771,7 @@ static void menu_poll(void) {
     menu_on = 0; /* disarmed or the game ended */
     return;
   }
-  if(orbis_closing()||!menu_on)return;
+  orbis_animate();if(orbis_closing()||!menu_on)return;
   if (t > menu_active_t && t - menu_active_t >= MENU_TIMEOUT_US) { /* untouched this long (1.8-dev3 counted from opening) */
     menu_choose(RTL_MENU_LIVEAREA);
     return;
@@ -1903,7 +1928,8 @@ int rtlMenuLayer(int which, int y, int rows, const void *px) {
   uint32_t state;
   ENTER_SYSCALL(state);
   int r = -1;
-  if (shell_pid && ksceKernelGetProcessId() == shell_pid && menu_art_mem) {
+  if(shell_pid&&ksceKernelGetProcessId()==shell_pid&&which==6&&rows==0&&px==NULL){orbis_sfx_port=y;r=0;}
+  else if (shell_pid && ksceKernelGetProcessId() == shell_pid && menu_art_mem) {
     unsigned char *dst = NULL;
     SceSize len = 0;
     r = 0;
@@ -1969,7 +1995,7 @@ int rtlMenuPoll(void) {
   ENTER_SYSCALL(state);
   int r = -1;
   if (shell_pid && ksceKernelGetProcessId() == shell_pid) {
-    r = menu_choice | (menu_on ? RTL_MENU_SHOWING : 0) | ((menu_bg & 0xF) << 16) |
+    r = menu_choice | (menu_on ? RTL_MENU_SHOWING : 0) | ((__atomic_exchange_n(&orbis_sfx_event,0,__ATOMIC_ACQ_REL)&15)<<9) | ((menu_bg & 0xF) << 16) |
         ((((unsigned)app_fmt >> 24) & 0xFF) << 20);
     menu_choice = 0;
   }

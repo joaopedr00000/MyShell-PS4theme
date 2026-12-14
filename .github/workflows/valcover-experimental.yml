@@ -28,6 +28,10 @@ jobs:
           cp native/rtl/menu.c /tmp/rtl-src/hide-livearea/menu.c
           cp native/rtl/menu_layers.h /tmp/rtl-src/hide-livearea/menu_layers.h
           cp native/rtl/menu_art.c /tmp/rtl-src/plugin/menu_art.c
+          cp native/rtl/plugin_main.c /tmp/rtl-src/plugin/main.c
+          cp native/rtl/kernel_main.c /tmp/rtl-src/hide-livearea/main.c
+          cp native/rtl/orbis_sfx.c /tmp/rtl-src/plugin/orbis_sfx.c
+          sed -i 's/-lSceAppMgr_stub /-lSceAudio_stub -lSceAppMgr_stub /' /tmp/rtl-src/plugin/Makefile
           sed -i 's/^CFLAGS = /CFLAGS = -std=gnu11 /' /tmp/rtl-src/hide-livearea/Makefile /tmp/rtl-src/plugin/Makefile
           make -C /tmp/rtl-src/hide-livearea
           make -C /tmp/rtl-src/plugin

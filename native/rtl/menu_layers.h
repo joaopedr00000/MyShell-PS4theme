@@ -75,6 +75,7 @@ static inline int ml_row_top(int r) { return ML_ROW_Y0 + r * ML_ROW_STEP; }
  * each its own span, set by the plugin). */
 static int ml_style;
 static int ml_orbis,ml_orbis_phase;
+static int ml_orbis_progress=256,ml_orbis_clock,orb_alpha=256;
 static int ml_ix[ML_ROWS][2];
 static inline int ml_item_top(int r) { return ml_style ? ML_MIN_BOX_Y : ml_row_top(r); }
 static inline int ml_item_h(void) { return ml_style ? ML_MIN_BOX_H : ML_ROW_H; }
@@ -173,8 +174,15 @@ static inline uint32_t ml_over_argb(uint32_t px, uint32_t s) {
 
 /* PS4-inspired layout derived from supplied video. Integer-only kernel
  * compositor. The upstream RLE bands are used as a small text atlas. */
+static inline uint32_t orb_blend(uint32_t a,uint32_t b,int t){
+  if(t>=256)return b;if(t<=0)return a;
+  unsigned rr=((a&255)*(256-t)+(b&255)*t)>>8;
+  unsigned gg=(((a>>8)&255)*(256-t)+((b>>8)&255)*t)>>8;
+  unsigned bb=(((a>>16)&255)*(256-t)+((b>>16)&255)*t)>>8;
+  return 0xff000000u|(bb<<16)|(gg<<8)|rr;
+}
 static inline void orb_rect(uint32_t *row,int xa,int xb,int y,int x,int top,int w,int h,uint32_t c){
-  if(y<top||y>=top+h)return;int a=x>xa?x:xa,b=x+w<xb?x+w:xb;for(int j=a;j<b;j++)row[j]=c;
+  if(y<top||y>=top+h)return;int a=x>xa?x:xa,b=x+w<xb?x+w:xb;for(int j=a;j<b;j++)row[j]=orb_blend(row[j],c,orb_alpha);
 }
 static inline void orb_border(uint32_t *row,int xa,int xb,int y,int x,int top,int w,int h,int selected){
   uint32_t c=selected?0xfff0eee7u:0xffa58a72u;int z=selected?2:1;
@@ -186,18 +194,18 @@ static inline void orb_text(uint32_t *row,int xa,int xb,int y,int top,int center
   const uint8_t *p=ML_L_ROW(L,ML_L_Y0+slot*32+y-top);
   int a=center-width/2,b=a+width;
   for(int x=a>xa?a:xa;x<b&&x<xb;x++){
-    int sx=x-center+240;if(sx>=0&&sx<480)row[x]=ml_over_la(row[x],p+sx*2);
+    int sx=x-center+240;if(sx>=0&&sx<480)row[x]=orb_blend(row[x],ml_over_la(row[x],p+sx*2),orb_alpha);
   }
 }
 static inline void orb_text_left(uint32_t *row,int xa,int xb,int y,int top,int left,int width,int slot,const uint8_t *L){
   if(y<top||y>=top+32)return;
   const uint8_t *p=ML_L_ROW(L,ML_L_Y0+slot*32+y-top);
-  for(int x=left>xa?left:xa;x<left+width&&x<xb;x++)row[x]=ml_over_la(row[x],p+(x-left)*2);
+  for(int x=left>xa?left:xa;x<left+width&&x<xb;x++)row[x]=orb_blend(row[x],ml_over_la(row[x],p+(x-left)*2),orb_alpha);
 }
 static inline void orb_icon(uint32_t *row,int xa,int xb,int y,int x,int top,int size,const uint32_t *icon){
   if(!icon||y<top||y>=top+size)return;
   for(int j=x>xa?x:xa;j<x+size&&j<xb;j++)
-    row[j]=ml_over_argb(row[j],icon[(y-top)*128/size*128+(j-x)*128/size]);
+    row[j]=orb_blend(row[j],ml_over_argb(row[j],icon[(y-top)*128/size*128+(j-x)*128/size]),orb_alpha);
 }
 /* Alpha masks of close symbol and resume/power-style reference icons.
  * 16x16, packed hex coverage; no dynamic allocations. */
@@ -214,37 +222,59 @@ static inline void orb_glyph(uint32_t *row,int xa,int xb,int y,int top,int x,int
   }
 }
 static inline void orb_draw(uint32_t *row,int xa,int xb,int y,const uint8_t *L,const uint32_t *icon,int focus){
+  int t=ml_orbis_progress;
+  orb_alpha=256;
   if(!ml_orbis_phase){
-    orb_rect(row,xa,xb,y,0,0,279,544,0xff571d12u);
-    orb_rect(row,xa,xb,y,278,0,1,544,0xff360d05u);
-    orb_text_left(row,xa,xb,y,27,48,222,0,L);
-    orb_rect(row,xa,xb,y,0,68,279,1,0xff826b50u);
+    int dx=-279*(256-t)/256;
+    orb_rect(row,xa,xb,y,dx,0,279,544,0xff571d12u);
+    orb_rect(row,xa,xb,y,278+dx,0,1,544,0xff360d05u);
+    orb_text_left(row,xa,xb,y,27,48+dx,222,0,L);
+    orb_rect(row,xa,xb,y,dx,68,279,1,0xff826b50u);
     const int ys[3]={74,126,222};
     for(int r=0;r<3;r++){
-      if(focus==r)orb_border(row,xa,xb,y,49,ys[r],219,44,1);
-      orb_glyph(row,xa,xb,y,ys[r]+10,57,r);
-      orb_text_left(row,xa,xb,y,ys[r]+6,97,165,r+1,L);
+      if(focus==r)orb_border(row,xa,xb,y,49+dx,ys[r],219,44,1);
+      orb_glyph(row,xa,xb,y,ys[r]+10,57+dx,r);
+      orb_text_left(row,xa,xb,y,ys[r]+6,97+dx,165,r+1,L);
     }
-    orb_icon(row,xa,xb,y,55,176,34,icon);orb_text_left(row,xa,xb,y,177,97,165,8,L);
-    orb_rect(row,xa,xb,y,55,214,207,1,0xff826b50u);
-    orb_rect(row,xa,xb,y,0,488,279,1,0xff826b50u);
+    orb_icon(row,xa,xb,y,55+dx,176,34,icon);orb_text_left(row,xa,xb,y,177,97+dx,165,8,L);
+    orb_rect(row,xa,xb,y,55+dx,214,207,1,0xff826b50u);
+    orb_rect(row,xa,xb,y,dx,488,279,1,0xff826b50u);
   }else{
+    int fade=ml_orbis_phase==1?t:256;
     for(int x=xa;x<xb;x++){
       unsigned r=33-(unsigned)(y*15/544)-(unsigned)(x*3/960),g=63-(unsigned)(y*22/544)-(unsigned)(x*7/960),b=156-(unsigned)(y*20/544)-(unsigned)(x*11/960);
-      row[x]=0xff000000u|(b<<16)|(g<<8)|r;
+      row[x]=orb_blend(row[x],0xff000000u|(b<<16)|(g<<8)|r,fade);
     }
-    if(ml_orbis_phase==1)orb_text_left(row,xa,xb,y,27,54,220,1,L);
-    orb_rect(row,xa,xb,y,0,68,960,1,0xff9c805au);
-    orb_text(row,xa,xb,y,132,480,480,ml_orbis_phase==2?7:4,L);
-    orb_icon(row,xa,xb,y,150,214,64,icon);
-    orb_text_left(row,xa,xb,y,231,224,480,8,L);
-    orb_rect(row,xa,xb,y,219,284,596,1,0xff9c805au);
-    if(ml_orbis_phase==1){
+    orb_alpha=ml_orbis_phase==1?(t>64?(t-64)*256/192:0):256-t;
+    orb_text_left(row,xa,xb,y,27,54,220,1,L);
+    if(ml_orbis_phase==1||t<256){
       orb_border(row,xa,xb,y,270,413,195,35,focus==0);orb_border(row,xa,xb,y,494,413,198,35,focus==1);
       orb_text(row,xa,xb,y,414,367,182,5,L);orb_text(row,xa,xb,y,414,593,182,6,L);
     }
+    orb_alpha=ml_orbis_phase==1?fade:256;
+    orb_rect(row,xa,xb,y,0,68,960,1,0xff9c805au);
+    orb_icon(row,xa,xb,y,150,214,64,icon);
+    orb_text_left(row,xa,xb,y,231,224,480,8,L);
+    orb_rect(row,xa,xb,y,219,284,596,1,0xff9c805au);
     orb_rect(row,xa,xb,y,0,476,960,1,0xff9c805au);
+    if(ml_orbis_phase==1)orb_text(row,xa,xb,y,132,480,480,4,L);
+    else{
+      orb_alpha=256-t;orb_text(row,xa,xb,y,132,480,480,4,L);
+      orb_alpha=t;orb_text(row,xa,xb,y,132,510,480,7,L);
+      /* Small rotating/fading PlayStation-style geometric activity marks,
+         not a fake percentage. Render only in the existing message band. */
+      for(int j=0;j<3;j++){
+        int f=(ml_orbis_clock+j*85)&255,x=333+j*13,cy=143-(f*8/256),rr=2+f*3/256;
+        orb_alpha=(256-f)*t/256;
+        for(int yy=-rr;yy<=rr;yy++){
+          int xx=rr-(yy<0?-yy:yy);
+          orb_rect(row,xa,xb,y,x-xx,cy+yy,1,1,0xfff0eee7u);
+          orb_rect(row,xa,xb,y,x+xx,cy+yy,1,1,0xfff0eee7u);
+        }
+      }
+    }
   }
+  orb_alpha=256;
 }
 
 /* the background row cache (below): cleared for each new picture */

@@ -4,8 +4,10 @@
  * Existing unrelated tai entries and installed binaries are retained. */
 #define RTL_OLD_USER "ur0:tai/return-to-launcher.suprx"
 #define RTL_OLD_KERNEL "ur0:tai/return-to-launcher-hide-livearea.skprx"
-#define RTL_USER "ur0:tai/return-to-launcher-orbis.suprx"
-#define RTL_KERNEL "ur0:tai/return-to-launcher-orbis.skprx"
+#define RTL_BETA_USER "ur0:tai/return-to-launcher-orbis.suprx"
+#define RTL_BETA_KERNEL "ur0:tai/return-to-launcher-orbis.skprx"
+#define RTL_USER "ur0:tai/return-to-launcher-orbis2.suprx"
+#define RTL_KERNEL "ur0:tai/return-to-launcher-orbis2.skprx"
 #define RTL_DIR "ux0:data/ReturnToLauncher"
 #define RTL_CFG RTL_DIR "/config.txt"
 #define RTL_INTENT DATA "/rtl.intent"
@@ -29,7 +31,7 @@ static int rtl_contains(const char *s,size_t n,const char *word){
     return 0;
 }
 static int rtl_scan(const char *b){
-    int sec=0,u=0,k=0,ou=0,ok=0;
+    int sec=0,u=0,k=0,ou=0,ok=0,bu=0,bk=0;
     for(const char *s=b;*s;){
         const char *e=strchr(s,'\n');size_t n=e?(size_t)(e-s+1):strlen(s);
         if(rtl_line(s,n,"*main"))sec=1;
@@ -41,6 +43,8 @@ static int rtl_scan(const char *b){
             else if(rtl_line(s,n,RTL_KERNEL)){if(sec!=2)return -2;k++;}
             else if(rtl_line(s,n,RTL_OLD_USER)){if(sec!=1)return -2;ou++;}
             else if(rtl_line(s,n,RTL_OLD_KERNEL)){if(sec!=2)return -2;ok++;}
+            else if(rtl_line(s,n,RTL_BETA_USER)){if(sec!=1)return -2;bu++;}
+            else if(rtl_line(s,n,RTL_BETA_KERNEL)){if(sec!=2)return -2;bk++;}
             else if(!rtl_own_old(s,n)){
                 const char *conf[]={"return-to-launcher","vdreturn","auto-launcher","autolauncher","pocketshelf_boot","autoboot","ValCover","VitaOrbisBoot"};
                 for(unsigned i=0;i<sizeof conf/sizeof conf[0];i++)if(rtl_contains(s,n,conf[i]))return -2;
@@ -48,6 +52,7 @@ static int rtl_scan(const char *b){
         }
         s+=n;
     }
+    if(bu||bk)return bu==1&&bk==1&&!u&&!k&&!ou&&!ok?3:-2;
     if(ou||ok)return ou==1&&ok==1&&!u&&!k?2:-2;
     if(u||k)return u==1&&k==1?1:-2;
     return 0;
@@ -58,10 +63,11 @@ static int rtl_state(void){
     rtl_cache=b&&!memchr(b,0,n)?rtl_scan(b):-1;free(b);
     if(rtl_cache==1&&(!ob_exists(RTL_USER)||!ob_exists(RTL_KERNEL)))rtl_cache=-2;
     if(rtl_cache==2&&(!ob_exists(RTL_OLD_USER)||!ob_exists(RTL_OLD_KERNEL)))rtl_cache=-2;
+    if(rtl_cache==3&&(!ob_exists(RTL_BETA_USER)||!ob_exists(RTL_BETA_KERNEL)))rtl_cache=-2;
     return rtl_cache;
 }
 static const char *rtl_value(void){
-    int s=rtl_state();return s==1?"Installed":s==2?"Update":s==0?"Install":s==-1?"Config unavailable":"External / conflict";
+    int s=rtl_state();return s==1?"Installed":(s==2||s==3)?"Update":s==0?"Install":s==-1?"Config unavailable":"External / conflict";
 }
 static int rtl_copy(const char *src,const char *dst,size_t expected){
     size_t n=0,m=0;char *b=ob_read(src,&n,524288);
@@ -78,7 +84,7 @@ static int rtl_edit(const char *p,const char *old,size_t n,int install){
     size_t used=0;int user=0,kernel=0,ok=0;
     for(const char *s=old;*s;){
         const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);
-        if(!rtl_own_old(s,l)&&!rtl_line(s,l,RTL_USER)&&!rtl_line(s,l,RTL_KERNEL)&&!rtl_line(s,l,RTL_OLD_USER)&&!rtl_line(s,l,RTL_OLD_KERNEL)){
+        if(!rtl_own_old(s,l)&&!rtl_line(s,l,RTL_USER)&&!rtl_line(s,l,RTL_KERNEL)&&!rtl_line(s,l,RTL_OLD_USER)&&!rtl_line(s,l,RTL_OLD_KERNEL)&&!rtl_line(s,l,RTL_BETA_USER)&&!rtl_line(s,l,RTL_BETA_KERNEL)){
             memcpy(out+used,s,l);used+=l;
             const char *line=NULL;
             if(install&&!user&&rtl_line(s,l,"*main")){line=RTL_USER "\n";user=1;}
@@ -128,7 +134,7 @@ static int rtl_reboot(void){
 }
 static void rtl_install(void){
     rtl_cache=-3;int state=rtl_state();
-    if(state<0||(state==2&&!ob_exists(RTL_OWNED))){snprintf(status,sizeof status,"Disable conflicting launcher plugins first");return;}
+    if(state<0||((state==2||state==3)&&!ob_exists(RTL_OWNED))){snprintf(status,sizeof status,"Disable conflicting launcher plugins first");return;}
     const char *p=ob_config();size_t n=0,cn=0;char *old=p?ob_read(p,&n,128*1024):NULL;
     char *prior=ob_read(RTL_CFG,&cn,16384);
     if(!old||memchr(old,0,n)||(prior&&!rtl_exclusive(prior))||(ob_exists(RTL_CFG)&&!prior)){
@@ -182,13 +188,13 @@ static void rtl_cleanup(void){
     }
 }
 static void rtl_prepare(const char *id){
-    if((rtl_state()==1||rtl_state()==2)&&strncmp(id,"NPXS",4))ob_flag(RTL_INTENT);
+    if((rtl_state()==1||rtl_state()==2||rtl_state()==3)&&strncmp(id,"NPXS",4))ob_flag(RTL_INTENT);
 }
 static void rtl_restore_profile(void){
     profile=1;FILE *f=fopen(OB_PROFILE,"rb");if(f){int p=fgetc(f);fclose(f);if(p=='1'||p=='2')profile=p-'0';}
 }
 static int rtl_autoboot_home(void){
-    if((rtl_state()!=1&&rtl_state()!=2)||ob_exists(RTL_DIR "/off"))return 0;
+    if((rtl_state()!=1&&rtl_state()!=2&&rtl_state()!=3)||ob_exists(RTL_DIR "/off"))return 0;
     size_t n=0;char *b=ob_read(RTL_CFG,&n,16384);if(!b)return 0;
     int enabled=0,target=0;
     for(const char *s=b;*s;){const char *e=strchr(s,'\n');size_t l=e?(size_t)(e-s+1):strlen(s);
@@ -201,7 +207,7 @@ static int rtl_autoboot_home(void){
 static int rtl_take_return(void){
     if(!ob_exists(RTL_INTENT))return 0;
     sceIoRemove(RTL_INTENT);
-    if(rtl_state()!=1&&rtl_state()!=2)return 0;
+    if(rtl_state()!=1&&rtl_state()!=2&&rtl_state()!=3)return 0;
     rtl_restore_profile();
     return 1;
 }

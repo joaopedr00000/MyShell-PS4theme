@@ -2222,6 +2222,7 @@ int main(void){
     welcome_logo=vita2d_load_PNG_file("app0:/ui/vita_logo.png");boot_logo=vita2d_load_PNG_file("app0:/ui/ps_logo.png");ui_load();load_spinner();store_skin_load();battery_assets_load();battery_load_state();
     folder_load();scan();news_build();flush_log();sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT,SCE_TOUCH_SAMPLING_STATE_START);
     rtl_cleanup();int returning=rtl_take_return(),autohome=!returning&&rtl_autoboot_home();
+    uint64_t close_home_fade=returning?ticks():0;
     if(returning||autohome){home_pos=1;zone=HOME;page_from=HOME;page_age=1.f;focus_age=1.f;theme_mix=1.f;welcome_age=INTRO_END;login_sfx_due=0;home_sync();log_event("RTL %s: direct home, profile=%d",returning?"return":"autoboot configured",profile);flush_log();}
     launcher_ps_lock();
     start_loader();load_effects();avatar_start();social_start();meta_start();trophy_art_start();gallery_start();music_start();int last_music=-1,last_track=-1;
@@ -2331,6 +2332,7 @@ int main(void){
         if(status_frames>0){status_frames--;if(!store_scene&&zone!=LOGIN&&zone!=WELCOME){box(65,454,830,34,C(4,26,72,185));text(77,478,.76,LIGHT,status);}}
         egg_draw();
         battery_draw(start);
+        if(close_home_fade){uint64_t age=ticks()-close_home_fade;if(age>=430000)close_home_fade=0;else{float a=1.f-smooth01(age/430000.f);box(0,0,960,544,C(24,45,135,(int)(255*a)));}}
         vita2d_end_drawing();
         if(folder_ime){vita2d_common_dialog_update();folder_ime_poll();}
         /* libvita2d resets its transient vertex pool at the next scene. */
